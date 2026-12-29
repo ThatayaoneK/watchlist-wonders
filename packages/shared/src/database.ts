@@ -198,6 +198,15 @@ export interface EntityCacheEntry {
   cached_at: string;
 }
 
+/** A user-named group of bookmarks, stored at users/{uid}/bookmarkCollections. */
+export interface BookmarkCollection {
+  id: string;
+  user_id: string;
+  name: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface AnalyticsDaily {
   date: string;
   counters: Record<string, number>;
