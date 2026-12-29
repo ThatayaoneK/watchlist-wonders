@@ -147,7 +147,7 @@ await step("Signing in saves it with its title", async () => {
   assert.equal(capture.surface.stringValue, "android_share");
   assert.equal(capture.raw.mapValue.fields.sharedTitle.stringValue, "Arrival (2016) trailer");
   assert.equal(capture.status.stringValue, "saved");
-  assert.ok((await list(`users/${uid}/bookmarks`)).some((item) => item.media.mapValue.fields.title.stringValue === "Arrival"));
+  assert.ok((await list(`users/${uid}/bookmarks`)).some((item) => item.media?.mapValue.fields.title.stringValue === "Arrival"));
   assert.equal((await finished(at("signed-out-again"))).length, 1);
   await see("Arrival");
 });
