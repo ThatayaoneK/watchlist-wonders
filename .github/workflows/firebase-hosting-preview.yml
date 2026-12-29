@@ -9,6 +9,8 @@ on:
 permissions:
   contents: read
   pull-requests: write
+  # The deploy action reports the preview address as a check.
+  checks: write
 
 concurrency:
   group: firebase-preview-${{ github.event.pull_request.number }}
