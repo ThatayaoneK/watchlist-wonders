@@ -11,7 +11,7 @@ import { color, radius, space } from "../lib/theme";
 const QUIET_AFTER_MS = 8_000;
 
 /** Says what happened to the latest shares, on whichever screen the person is. */
-export function CaptureNotices() {
+export function CaptureNotices({ atBottom = false }: { atBottom?: boolean }) {
   const { waiting, recent, retryNow, dismiss } = useCaptures();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -21,7 +21,7 @@ export function CaptureNotices() {
   if (!waiting.length && !recent.length) return null;
 
   return (
-    <View style={[styles.dock, { paddingBottom: insets.bottom + space.sm }]} accessibilityLiveRegion="polite">
+    <View style={[styles.dock, { paddingBottom: (atBottom ? insets.bottom : 0) + space.sm }]} accessibilityLiveRegion="polite">
       {recent.slice(0, 3).map((item) => (
         <Capture key={item.id} item={item} onDismiss={() => dismiss(item.id)} onOpen={() => {
           dismiss(item.id);
@@ -38,7 +38,7 @@ export function CaptureNotices() {
       ))}
       {queued.length > 0 && (
         <View style={styles.card}>
-          {!delayed.length && <ActivityIndicator color={color.text} />}
+          {!delayed.length && <ActivityIndicator color={color.primary} />}
           <View style={styles.words}>
             <Text style={text.item}>{delayed.length ? "Not saved yet:" : "Saving"} {queued.length} {queued.length === 1 ? "item" : "items"}</Text>
             {delayed[0] && <Text style={text.muted}>{delayed[0].message} It is safe on this phone.</Text>}
@@ -63,10 +63,10 @@ function Capture({ item, onOpen, onDismiss }: { item: TrackedCapture; onOpen: ()
   const title = items?.find((entry) => entry.bookmark.id === item.bookmarkId)?.bookmark.title ?? item.label;
   return (
     <View style={styles.card}>
-      {item.status === "processing" && <ActivityIndicator color={color.text} />}
+      {item.status === "processing" && <ActivityIndicator color={color.primary} />}
       <View style={styles.words}>
         <Text style={text.item} numberOfLines={1}>{title}</Text>
-        <Text style={item.status === "failed" ? text.error : settled ? { color: color.success, fontSize: 13 } : text.muted}>
+        <Text style={item.status === "failed" ? text.error : settled ? text.success : text.muted}>
           {item.status === "processing" ? "Looking up the title. You can leave this screen." : CAPTURE_STATUS_LABELS[item.status]}
         </Text>
       </View>
@@ -78,7 +78,7 @@ function Capture({ item, onOpen, onDismiss }: { item: TrackedCapture; onOpen: ()
 }
 
 const styles = StyleSheet.create({
-  dock: { padding: space.sm, gap: space.sm, backgroundColor: color.background, borderTopWidth: 1, borderTopColor: color.border },
-  card: { flexDirection: "row", alignItems: "center", gap: space.md, paddingLeft: space.md, minHeight: 60, borderRadius: radius, backgroundColor: color.card },
+  dock: { padding: space.sm, gap: space.sm, backgroundColor: color.background, borderTopWidth: 1, borderTopColor: color.hairline },
+  card: { flexDirection: "row", alignItems: "center", gap: space.md, paddingLeft: space.md, minHeight: 60, borderRadius: radius, backgroundColor: color.raised },
   words: { flex: 1, gap: 2, paddingVertical: space.sm },
 });

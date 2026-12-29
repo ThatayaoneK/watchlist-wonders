@@ -191,5 +191,9 @@ await step("Reopening the app does not repeat earlier shares", async () => {
   assert.equal((await captures()).length, before);
 });
 
+for (const [tab, words] of [["Collections", "New collection name"], ["History", "Everything you shared or added"], ["Settings", "Daily digest"], ["Library", "All saved"], ["Add", "Paste a link or type a title"]]) {
+  await step(`The ${tab} button opens its screen`, async () => { await tap(tab); await see(words); });
+}
+
 writeFileSync(`${OUT}/results.txt`, `${results.join("\n")}\n`);
 writeFileSync(`${OUT}/logcat.txt`, adb("logcat", "-d", "-t", "4000"));
