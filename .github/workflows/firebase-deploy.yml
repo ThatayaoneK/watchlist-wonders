@@ -36,6 +36,7 @@ jobs:
           gcloud auth activate-service-account --key-file="$RUNNER_TEMP/key.json" --quiet
           rm "$RUNNER_TEMP/key.json"
       - run: bash scripts/check-live-firebase.sh "$PROJECT"
+      - run: bash scripts/ready-to-deploy.sh "$PROJECT" || true
 
   deploy:
     name: Deploy to the live project
@@ -68,6 +69,9 @@ jobs:
           printf '%s' "$KEY" > "$RUNNER_TEMP/key.json"
           echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/key.json" >> "$GITHUB_ENV"
           echo "APP_URL=https://$PROJECT.web.app" > "functions/.env.$PROJECT"
+          gcloud auth activate-service-account --key-file="$RUNNER_TEMP/key.json" --quiet
+      - name: Stop unless billing, the backup and the roles are in place
+        run: bash scripts/ready-to-deploy.sh "$PROJECT"
       # Each step stops the ones after it, so the website never goes out ahead of its backend.
       - name: Database indexes
         run: npx firebase deploy --project "$PROJECT" --non-interactive --only firestore:indexes
