@@ -1,0 +1,29 @@
+name: APK transfer
+
+on:
+  push:
+    branches: ["claude/project-thread-k9g767"]
+    paths: [".github/workflows/apk-transfer.yml"]
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  transfer:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: |
+          set -e
+          gh api repos/$GH_REPO/actions/artifacts/18152082996/zip > a.zip
+          sha256sum a.zip; unzip -t a.zip; unzip -q a.zip
+          unzip -tq app-release.apk; sha256sum app-release.apk; ls -l app-release.apk
+          B=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          $B/zipalign -c 4 app-release.apk
+          $B/apksigner verify --verbose --print-certs app-release.apk | grep -E "Verif|SHA-1"
+          $B/aapt2 dump badging app-release.apk | grep -E "^package|dkVersion|native-code"
+          mv app-release.apk watchmarks-test.apk
+          gh release create apk-transfer watchmarks-test.apk --draft --title "APK transfer" --notes "Temporary. Not published."
