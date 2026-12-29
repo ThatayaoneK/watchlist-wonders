@@ -24,10 +24,10 @@ export const onBookmarkDeleted = onDocumentDeleted({
   }
   // A recreated bookmark owns its new attachments and index entry.
   if ((await db.doc(`users/${uid}/bookmarks/${bookmarkId}`).get()).exists) return;
-  for (const name of ["attachments", "schedules", "notifications", "watch_plan_items"]) {
+  for (const name of ["attachments", "schedules", "notifications", "watch_plan_items", "captureKeys"]) {
     const col = db.collection(`users/${uid}/${name}`);
     for (;;) {
-      const page = await col.where("bookmark_id", "==", bookmarkId).limit(200).get();
+      const page = await col.where(name === "captureKeys" ? "bookmarkId" : "bookmark_id", "==", bookmarkId).limit(200).get();
       if (page.empty) break;
       if (name === "attachments") {
         for (const doc of page.docs) {

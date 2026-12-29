@@ -1,0 +1,48 @@
+# Android app
+
+## How a share is saved
+
+1. `modules/share-inbox` receives the share in Kotlin and writes it to disk before JavaScript runs. This covers a closed app, an open app and several shares in a row.
+2. `lib/captureInbox.ts` moves it to the signed-in account's queue. Signed out, it waits and the sign-in screen says so.
+3. The queue sends it to `captureBookmark` with one fixed request id, so a retry can't create a second item. Network failures are retried, and again whenever the app is opened.
+4. The app follows the capture and shows Saved, Already saved, Choose a title or Saved as a link.
+
+## Settings needed for a build
+
+| Variable | Needed for |
+| --- | --- |
+| `FIREBASE_API_KEY`, `FIREBASE_AUTH_DOMAIN`, `FIREBASE_PROJECT_ID`, `FIREBASE_STORAGE_BUCKET`, `FIREBASE_MESSAGING_SENDER_ID`, `FIREBASE_APP_ID` | Every build. The `VITE_` names used by the web app also work. |
+| `GOOGLE_SERVICES_JSON` | Push notifications only. Path to `google-services.json` for the Android app `com.watchmarks.app` in Firebase. |
+
+These identify the Firebase project and are not secret. Never add a TMDB, YouTube or Meta key here.
+
+## Build an APK
+
+**With EAS (preferred).** Add the six Firebase variables to the project's `preview` environment on expo.dev, then:
+
+```bash
+npm ci && npm run build:shared
+cd apps/mobile
+npx eas-cli login
+npx eas-cli build --platform android --profile preview
+```
+
+EAS prints a link and a QR code for the APK.
+
+**With GitHub Actions.** The Android workflow builds `watchmarks-apk` when the `VITE_FIREBASE_*` repository secrets are set. It is signed with the public Android debug key, so use it only for testing. Android refuses to update an app with one signed differently: uninstall this one before installing an EAS build.
+
+## Install on the Galaxy A34
+
+1. Open the APK link on the phone and download the file.
+2. Open it. If Samsung blocks it, allow your browser under Settings > Security and privacy > Install unknown apps. Auto Blocker must also be off while you install.
+3. Open Watchmarks and sign in with email and password. Google sign-in is not in the app yet; "Set or reset my password" adds a password to the same account.
+
+## Check it on the phone
+
+- Share a post from Instagram, TikTok and YouTube, once with Watchmarks closed and once with it open.
+- Share three things quickly, one after another.
+- Turn on flight mode, share, close Watchmarks, turn flight mode off and open it again.
+- Share the same link twice. The second must say Already saved.
+- Sign out, share, sign in.
+
+`tests/stack/android-share.mjs` runs the same checks on an emulator for each pull request, against a local test backend.

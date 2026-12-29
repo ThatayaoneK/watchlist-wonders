@@ -1,120 +1,63 @@
 import { useState } from "react";
-import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  ActivityIndicator,
-  StyleSheet,
-  KeyboardAvoidingView,
-  Platform,
-} from "react-native";
-import { signInWithEmailAndPassword } from "firebase/auth";
+import { KeyboardAvoidingView, StyleSheet, Text } from "react-native";
+import { sendPasswordResetEmail, signInWithEmailAndPassword } from "firebase/auth";
+import ShareInbox from "../modules/share-inbox";
 import { auth } from "../lib/firebase";
+import { color, space } from "../lib/theme";
+import { Button, Field, text } from "./ui";
+
+const MESSAGES: Record<string, string> = {
+  "auth/invalid-credential": "That email and password don't match. If you usually sign in with Google, use the link below to set a password.",
+  "auth/user-not-found": "There is no account with that email.",
+  "auth/wrong-password": "That password is not right.",
+  "auth/too-many-requests": "Too many attempts. Please wait a few minutes.",
+  "auth/invalid-email": "That email address is not valid.",
+  "auth/network-request-failed": "No connection. Check your internet and try again.",
+};
 
 export function AuthGate() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const held = ShareInbox?.pending().length ?? 0;
 
-  const handleSignIn = async () => {
-    if (!email || !password) {
-      setError("Please enter email and password");
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    try {
-      await signInWithEmailAndPassword(auth, email, password);
-    } catch (e) {
-      const error = e as any;
-      const errorMap: Record<string, string> = {
-        "auth/user-not-found": "User not found. Please sign up.",
-        "auth/wrong-password": "Incorrect password.",
-        "auth/too-many-requests": "Too many login attempts. Please try again later.",
-        "auth/invalid-email": "Invalid email address.",
-      };
-      setError(errorMap[error.code] || error.message || "Login failed.");
-    } finally {
-      setLoading(false);
-    }
+  const attempt = async (action: () => Promise<unknown>) => {
+    setBusy(true); setError(null); setNotice(null);
+    try { await action(); } catch (cause) {
+      setError(MESSAGES[String((cause as { code?: unknown }).code)] ?? "Something went wrong. Please try again.");
+    } finally { setBusy(false); }
+  };
+  const signIn = () => {
+    if (!email.trim() || !password) return setError("Enter your email and password.");
+    void attempt(() => signInWithEmailAndPassword(auth, email.trim(), password));
+  };
+  const reset = () => {
+    if (!email.trim()) return setError("Enter your email first.");
+    void attempt(async () => {
+      await sendPasswordResetEmail(auth, email.trim());
+      setNotice("If that email has an account, a link to set a password is on its way.");
+    });
   };
 
   return (
-    <KeyboardAvoidingView
-      style={styles.root}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-    >
-      <Text style={styles.title}>Watchmarks</Text>
-      <Text style={styles.subtitle}>Sign in to your account</Text>
-
-      <TextInput
-        style={styles.input}
-        placeholder="Email"
-        placeholderTextColor="#71717a"
-        keyboardType="email-address"
-        autoCapitalize="none"
-        value={email}
-        onChangeText={setEmail}
-      />
-      <TextInput
-        style={styles.input}
-        placeholder="Password"
-        placeholderTextColor="#71717a"
-        secureTextEntry
-        value={password}
-        onChangeText={setPassword}
-      />
-
-      {error ? <Text style={styles.error}>{error}</Text> : null}
-
-      <TouchableOpacity
-        style={[styles.button, loading && styles.buttonDisabled]}
-        onPress={handleSignIn}
-        disabled={loading}
-      >
-        {loading ? (
-          <ActivityIndicator color="#09090b" />
-        ) : (
-          <Text style={styles.buttonText}>Sign in</Text>
-        )}
-      </TouchableOpacity>
+    <KeyboardAvoidingView style={styles.root} behavior="padding">
+      <Text style={styles.brand}>Watchmarks</Text>
+      <Text style={text.muted}>
+        {held ? `Sign in to finish saving ${held === 1 ? "the item" : `the ${held} items`} you shared.` : "Sign in with the same account you use on the web."}
+      </Text>
+      <Field label="Email" keyboardType="email-address" autoCapitalize="none" autoComplete="email" value={email} onChangeText={setEmail} />
+      <Field label="Password" secureTextEntry autoComplete="current-password" value={password} onChangeText={setPassword} onSubmitEditing={signIn} />
+      {error && <Text accessibilityLiveRegion="polite" style={text.error}>{error}</Text>}
+      {notice && <Text accessibilityLiveRegion="polite" style={text.body}>{notice}</Text>}
+      <Button kind="primary" label="Sign in" busy={busy} onPress={signIn} />
+      <Button kind="quiet" label="Set or reset my password" disabled={busy} onPress={reset} />
     </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: "#09090b",
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 24,
-    gap: 12,
-  },
-  title: { fontSize: 28, fontWeight: "700", color: "#fafafa", marginBottom: 4 },
-  subtitle: { fontSize: 14, color: "#71717a", marginBottom: 16 },
-  input: {
-    width: "100%",
-    borderWidth: 1,
-    borderColor: "#27272a",
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    color: "#fafafa",
-    fontSize: 16,
-    backgroundColor: "#18181b",
-  },
-  error: { color: "#f87171", fontSize: 13 },
-  button: {
-    marginTop: 8,
-    width: "100%",
-    backgroundColor: "#fafafa",
-    borderRadius: 12,
-    paddingVertical: 14,
-    alignItems: "center",
-  },
-  buttonDisabled: { opacity: 0.6 },
-  buttonText: { color: "#09090b", fontWeight: "600", fontSize: 16 },
+  root: { flex: 1, justifyContent: "center", padding: space.xl, gap: space.md, backgroundColor: color.background },
+  brand: { fontSize: 30, fontWeight: "800", color: color.primary },
 });

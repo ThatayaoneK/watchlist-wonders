@@ -16,7 +16,7 @@ Capture v2 is the canonical ingestion boundary for web paste, PWA share, mobile 
 
 - Browser and mobile clients submit raw URL/title/text only; they do not write provider matches or resolution fields.
 - URL fetches reject embedded credentials, non-HTTP schemes, non-standard ports, local hostnames, and any hostname with a private, loopback, link-local, documentation, metadata, or otherwise non-public DNS answer.
-- The outbound connection is pinned to the validated DNS answer. Every redirect is parsed and validated again, with a maximum of three redirects.
+- The outbound connection is pinned to the validated DNS answer. Every redirect is parsed and validated again, with a maximum of five redirects.
 - Fetches use an explicit user agent, fixed connect/total timeouts, an allowlist of text/JSON content types, `Accept-Encoding: identity`, and a two MiB streamed response limit.
 - Extraction never executes page JavaScript.
 - Capture jobs and resolution events are server-only in Firestore rules; owners can read only their capture receipts.
@@ -31,16 +31,21 @@ The canonical boundaries are deterministic and tested with labeled fixtures:
 
 Scores retain title, year, and media-type components for diagnosis. Provider fixtures live under `functions/src/fixtures/providers/v1` and cover valid, missing metadata, redirect, region restriction, deleted content, rate limiting, markup change, and malicious input cases.
 
-## Transition and rollout
+## Duplicates
 
-`captureShare` and the legacy enrichment engine remain exported temporarily so staging can compare outcomes before deletion. New capture traffic enters through `captureBookmark`; the legacy engine is reachable only behind the new extraction facade and the old compatibility callable.
+Each saved source and each matched title owns one key document at `users/{uid}/captureKeys/{sha256}`, written in the same transaction as the bookmark. Two captures of the same thing can therefore never both create an item, even at the same moment. A duplicate capture keeps its own receipt, so the history still shows how it arrived.
 
-Before removing the compatibility callable:
+## Correcting a match
 
-1. Deploy the shared package, rules, `captureBookmark`, `onCaptureJobCreated`, and `confirmCandidate` to staging.
-2. Confirm p95 callable acknowledgement is below three seconds and inspect terminal outcome/error metrics by surface.
-3. Replay the versioned provider fixtures and compare legacy/new outputs on a labeled production-safe sample.
-4. Exercise PWA and native share-sheet cold starts, retries with the same request ID, ambiguous selection, and duplicate URLs.
-5. Roll out clients, hold the compatibility path for one release, then remove it after traffic reaches zero.
+`selectResolutionCandidate`, `retryExtraction` and `searchTitles` let a person choose, reject, retry or search. The server loads title details itself and never trusts details sent by a client. A match the person confirmed is never replaced by an automatic one.
 
-Rollback is a client callable-name switch back to `captureShare`; do not delete v2 capture receipts or bookmarks. The worker is idempotent and existing jobs may finish safely during rollback.
+## Ways in
+
+| Surface | Where it starts |
+| --- | --- |
+| `android_share` | Android share sheet, stored on the phone first (see `android.md`) |
+| `pwa_share`, `web_paste`, `manual` | Web app, and Add in the Android app |
+| `import` | IMDb CSV, or the saved-items files from an Instagram or Facebook data download |
+| `instagram_*`, `facebook_*` | Verified Meta webhook only (see `meta-integration.md`) |
+
+`captureShare` stays exported for old clients. Nothing in this repository calls it.

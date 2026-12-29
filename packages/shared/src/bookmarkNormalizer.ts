@@ -178,6 +178,18 @@ function normalizeBookmarkV2(id: string, raw: unknown): Bookmark {
   const numericExternalId = data.resolution.provider === "tmdb" && externalId && /^\d+$/.test(externalId) ? Number(externalId) : null;
   const metadata: Bookmark["metadata"] = {
     ...(numericExternalId ? { tmdb_id: numericExternalId } : {}),
+    ...(data.source.kind ? { source_kind: data.source.kind } : {}),
+    ...(data.source.title ? { source_title: data.source.title } : {}),
+    ...(data.source.author ? { source_author: data.source.author } : {}),
+    ...(data.source.description ? { source_description: data.source.description } : {}),
+    ...(data.source.thumbnailUrl ? { source_thumbnail: data.source.thumbnailUrl } : {}),
+    ...(data.media.originalTitle ? { original_title: data.media.originalTitle } : {}),
+    ...(data.media.description ? { overview: data.media.description } : {}),
+    ...(data.media.genres?.length ? { genres: data.media.genres } : {}),
+    ...(data.media.imdbId ? { imdb_id: data.media.imdbId } : {}),
+    ...(data.media.seasonNumber != null ? { season_number: data.media.seasonNumber } : {}),
+    ...(data.media.episodeNumber != null ? { episode_number: data.media.episodeNumber } : {}),
+    ...(data.media.episodeTitle ? { episode_title: data.media.episodeTitle } : {}),
     resolution_status: data.resolution.status === "pending" || data.resolution.status === "failed"
       ? "unresolved"
       : data.resolution.status,
@@ -221,6 +233,7 @@ function normalizeBookmarkV2(id: string, raw: unknown): Bookmark {
     backdrop_url: data.media.backdropUrl,
     tags: data.library.tags,
     mood_tags: data.library.moodTags,
+    collection_ids: data.library.collectionIds ?? [],
     notes: data.library.notes,
     metadata,
     last_shown_at: asIsoString(data.library.lastShownAt),
@@ -248,7 +261,7 @@ function normalizeBookmarkV2(id: string, raw: unknown): Bookmark {
       ? {
           source: data.resolution.provider ?? "unresolved",
           id: externalId,
-          type: data.media.type === "series" ? "tv" : data.media.type === "movie" ? "movie" : "unknown",
+          type: data.media.type === "series" || data.media.type === "episode" ? "tv" : data.media.type === "movie" ? "movie" : "unknown",
           title: data.media.title,
           year: data.media.releaseYear,
           runtime: data.media.runtimeMinutes,
@@ -304,6 +317,7 @@ export function normalizeBookmark(id: string, raw: unknown): Bookmark {
     backdrop_url: asTrimmedString(data.backdrop_url),
     tags: asStringArray(data.tags),
     mood_tags: asStringArray(data.mood_tags),
+    collection_ids: asStringArray(data.collection_ids),
     notes: asTrimmedString(data.notes),
     metadata,
     last_shown_at: asIsoString(data.last_shown_at),

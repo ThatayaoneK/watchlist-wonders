@@ -45,6 +45,19 @@ export interface TmdbEnrichment {
  *  The index signature allows service-specific extension while keeping known keys typed.
  */
 export interface BookmarkMetadata {
+  // The shared source, kept apart from the movie or series it is about
+  source_kind?: string;
+  source_title?: string;
+  source_author?: string;
+  source_description?: string;
+  source_thumbnail?: string;
+  original_title?: string;
+  overview?: string;
+  genres?: string[];
+  imdb_id?: string;
+  season_number?: number;
+  episode_number?: number;
+  episode_title?: string;
   // Lifecycle tracking
   lifecycle_state?: unknown;
   lifecycle_updated_at?: string;
@@ -100,6 +113,7 @@ export interface Bookmark {
   backdrop_url: string | null;
   tags: string[];
   mood_tags: string[];
+  collection_ids?: string[];
   notes: string | null;
   metadata: BookmarkMetadata;
   last_shown_at: string | null;
@@ -198,6 +212,15 @@ export interface EntityCacheEntry {
   cached_at: string;
 }
 
+/** A user-named group of bookmarks, stored at users/{uid}/bookmarkCollections. */
+export interface BookmarkCollection {
+  id: string;
+  user_id: string;
+  name: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface AnalyticsDaily {
   date: string;
   counters: Record<string, number>;
@@ -284,6 +307,17 @@ export interface PrivatePreferences {
   fcm_token?: string | null;
   push_enabled?: boolean;
   email_reminders_enabled?: boolean;
+  digest?: DigestPreferences | null;
+}
+
+export interface DigestPreferences {
+  enabled: boolean;
+  /** Local hour, 0-23, at which the digest should arrive. */
+  hour: number;
+  /** IANA time zone, for example Africa/Gaborone. */
+  time_zone: string;
+  push: boolean;
+  email: boolean;
 }
 
 export interface UserFollow {

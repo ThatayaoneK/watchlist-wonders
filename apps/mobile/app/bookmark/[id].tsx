@@ -1,220 +1,106 @@
-import { useEffect, useState } from "react";
-import {
-  View,
-  Text,
-  ScrollView,
-  Image,
-  TouchableOpacity,
-  ActivityIndicator,
-  StyleSheet,
-  Linking,
-} from "react-native";
-import { useLocalSearchParams, useRouter, Stack } from "expo-router";
-import { getBookmark, type MobileBookmark } from "../../lib/bookmarks";
+import { useState } from "react";
+import { Alert, Linking, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import type { Bookmark } from "@watchmarks/shared/database";
+import { isUnresolvedBookmark } from "@watchmarks/shared/library";
+import { useLibrary } from "../../components/LibraryProvider";
+import { Button, Chip, Field, Message, Poster, Section, text } from "../../components/ui";
+import { errorText } from "../../lib/functions";
+import { PROVIDER_LABELS, STATUS_LABELS, TYPE_LABELS } from "../../lib/labels";
+import { createCollection, deleteBookmark, updateBookmark, updateStatus } from "../../lib/library";
+import { space } from "../../lib/theme";
 
-const STATUS_LABELS: Record<string, string> = {
-  backlog: "Backlog",
-  watching: "Watching",
-  watched: "Watched",
-  dropped: "Dropped",
-};
+const STATUSES: Bookmark["status"][] = ["backlog", "watching", "done", "dropped"];
+const MAX_COLLECTIONS = 20;
 
-export default function BookmarkDetailScreen() {
+export default function BookmarkScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  const [bookmark, setBookmark] = useState<MobileBookmark | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { items, collections } = useLibrary();
+  const [edit, setEdit] = useState<{ title: string; notes: string } | null>(null);
+  const [newCollection, setNewCollection] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const item = items?.find((entry) => entry.bookmark.id === id);
 
-  useEffect(() => {
-    if (!id) return;
-    void getBookmark(id)
-      .then((b) => {
-        if (!b) setError("Bookmark not found.");
-        else setBookmark(b);
-      })
-      .catch(() => setError("Could not load bookmark."))
-      .finally(() => setLoading(false));
-  }, [id]);
+  if (!items) return <Message busy title="Loading" />;
+  if (!item) return <Message title="This item is not in your library" action={{ label: "Back to the library", onPress: () => router.dismissTo("/") }} />;
 
-  if (loading) {
-    return (
-      <View style={styles.center}>
-        <ActivityIndicator color="#fafafa" size="large" />
-      </View>
-    );
-  }
-
-  if (error || !bookmark) {
-    return (
-      <View style={styles.center}>
-        <Text style={styles.errorText}>{error ?? "Not found"}</Text>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
-          <Text style={styles.backBtnText}>Go back</Text>
-        </TouchableOpacity>
-      </View>
-    );
-  }
-
-  const needsSelection = bookmark.metadata?.capture_status === "needs_selection";
+  const { bookmark } = item;
+  const { metadata } = bookmark;
+  const matched = metadata?.resolution_status === "matched";
+  const chosen = bookmark.collection_ids ?? [];
+  // Edits show at once and are sent when there is a connection, so nothing waits for them here.
+  const change = (action: Promise<unknown>) => { setError(null); action.catch((cause) => setError(errorText(cause, "That change could not be saved."))); };
+  const setCollections = (ids: string[]) => ids.length > MAX_COLLECTIONS
+    ? setError(`An item can be in up to ${MAX_COLLECTIONS} collections.`)
+    : change(updateBookmark(item, { collection_ids: ids }));
+  const toggle = (collectionId: string) => setCollections(chosen.includes(collectionId) ? chosen.filter((value) => value !== collectionId) : [...chosen, collectionId]);
+  const remove = () => Alert.alert("Delete this item?", `"${bookmark.title}" will be removed from your library.`, [
+    { text: "Cancel", style: "cancel" },
+    { text: "Delete", style: "destructive", onPress: () => { change(deleteBookmark(bookmark.id)); router.dismissTo("/"); } },
+  ]);
 
   return (
-    <>
-      <Stack.Screen options={{ title: bookmark.title }} />
-      <ScrollView style={styles.root} contentContainerStyle={styles.content}>
-        {bookmark.backdrop_url ? (
-          <Image
-            source={{ uri: bookmark.backdrop_url }}
-            style={styles.backdrop}
-            resizeMode="cover"
-          />
-        ) : bookmark.poster_url ? (
-          <Image
-            source={{ uri: bookmark.poster_url }}
-            style={styles.backdrop}
-            resizeMode="cover"
-          />
-        ) : null}
-
-        <View style={styles.body}>
-          <View style={styles.header}>
-            {bookmark.poster_url ? (
-              <Image source={{ uri: bookmark.poster_url }} style={styles.poster} />
-            ) : (
-              <View style={[styles.poster, styles.posterPlaceholder]}>
-                <Text style={styles.posterPlaceholderText}>
-                  {bookmark.title.slice(0, 2).toUpperCase()}
-                </Text>
-              </View>
-            )}
-            <View style={styles.headerMeta}>
-              <Text style={styles.title}>{bookmark.title}</Text>
-              <Text style={styles.meta}>
-                {bookmark.type}
-                {bookmark.release_year ? ` · ${bookmark.release_year}` : ""}
-                {bookmark.runtime_minutes ? ` · ${bookmark.runtime_minutes}m` : ""}
-              </Text>
-              <Text style={styles.status}>
-                {STATUS_LABELS[bookmark.status] ?? bookmark.status}
-              </Text>
-            </View>
-          </View>
-
-          {needsSelection ? (
-            <TouchableOpacity
-              style={styles.matchBanner}
-              onPress={() =>
-                router.push(`/capture/needs_selection?bookmarkId=${id}`)
-              }
-            >
-              <Text style={styles.matchBannerText}>
-                Tap to choose the right title match
-              </Text>
-            </TouchableOpacity>
-          ) : null}
-
-          {bookmark.notes ? (
-            <View style={styles.section}>
-              <Text style={styles.sectionLabel}>Notes</Text>
-              <Text style={styles.sectionText}>{bookmark.notes}</Text>
-            </View>
-          ) : null}
-
-          {bookmark.tags?.length ? (
-            <View style={styles.section}>
-              <Text style={styles.sectionLabel}>Tags</Text>
-              <View style={styles.tags}>
-                {bookmark.tags.map((tag) => (
-                  <View key={tag} style={styles.tag}>
-                    <Text style={styles.tagText}>{tag}</Text>
-                  </View>
-                ))}
-              </View>
-            </View>
-          ) : null}
-
-          {bookmark.source_url ? (
-            <TouchableOpacity
-              style={styles.sourceBtn}
-              onPress={() => Linking.openURL(bookmark.source_url!)}
-            >
-              <Text style={styles.sourceBtnText}>Open source link</Text>
-            </TouchableOpacity>
-          ) : null}
+    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <View style={styles.header}>
+        <Poster url={bookmark.poster_url} title={bookmark.title} size={88} />
+        <View style={{ flex: 1, gap: 6 }}>
+          <Text style={text.title}>{bookmark.title}</Text>
+          <Text style={text.muted}>{[TYPE_LABELS[bookmark.type], bookmark.release_year, bookmark.runtime_minutes && `${bookmark.runtime_minutes} min`].filter(Boolean).join(" · ")}</Text>
+          {isUnresolvedBookmark(bookmark) && <Text style={text.warning}>{metadata?.resolution_status === "needs_selection" ? "Choose a title" : "No title found yet"}</Text>}
         </View>
-      </ScrollView>
-    </>
+      </View>
+      {error && <Text accessibilityLiveRegion="polite" style={text.error}>{error}</Text>}
+
+      <Button kind={matched ? "secondary" : "primary"} label={matched ? "Wrong title? Change it" : "Find the title"} onPress={() => router.push(`/capture/change?bookmarkId=${bookmark.id}`)} />
+
+      <Section title="Status">
+        <View style={styles.wrap}>{STATUSES.map((status) => <Chip key={status} label={STATUS_LABELS[status]} selected={bookmark.status === status} onPress={() => change(updateStatus(item, status))} />)}</View>
+      </Section>
+
+      <Section title="Collections">
+        <View style={styles.wrap}>
+          {collections.map((entry) => <Chip key={entry.id} label={entry.name} selected={chosen.includes(entry.id)} onPress={() => toggle(entry.id)} />)}
+          <Chip label={newCollection === null ? "New collection" : "Cancel"} onPress={() => setNewCollection(newCollection === null ? "" : null)} />
+        </View>
+        {newCollection !== null && (
+          <>
+            <Field label="Collection name" value={newCollection} onChangeText={setNewCollection} autoFocus />
+            <Button label="Create and add" disabled={!newCollection.trim()} onPress={() => change(createCollection(newCollection, collections).then((created) => { setNewCollection(null); return updateBookmark(item, { collection_ids: [...chosen, created] }); }))} />
+          </>
+        )}
+      </Section>
+
+      <Section title="Details">
+        {edit ? (
+          <>
+            <Field label="Title" value={edit.title} onChangeText={(title) => setEdit({ ...edit, title })} maxLength={300} />
+            <Field label="Notes" value={edit.notes} onChangeText={(notes) => setEdit({ ...edit, notes })} multiline maxLength={5000} style={{ minHeight: 96, paddingTop: 12, textAlignVertical: "top" }} />
+            <Button kind="primary" label="Save changes" disabled={!edit.title.trim()} onPress={() => { change(updateBookmark(item, { title: edit.title.trim(), notes: edit.notes.trim() || null })); setEdit(null); }} />
+            <Button kind="quiet" label="Cancel" onPress={() => setEdit(null)} />
+          </>
+        ) : (
+          <>
+            {typeof metadata?.overview === "string" && <Text style={text.body}>{metadata.overview}</Text>}
+            <Text style={bookmark.notes ? text.body : text.muted}>{bookmark.notes || "No notes yet."}</Text>
+            <Button label="Edit title and notes" onPress={() => setEdit({ title: bookmark.title, notes: bookmark.notes ?? "" })} />
+          </>
+        )}
+      </Section>
+
+      {/^https?:\/\//i.test(bookmark.source_url ?? "") && (
+        <Section title="Saved from">
+          <Text style={text.muted}>{[PROVIDER_LABELS[bookmark.provider], metadata?.source_title, metadata?.source_author && `by ${metadata.source_author}`].filter(Boolean).join(" · ")}</Text>
+          <Button label="Open the original" onPress={() => change(Linking.openURL(bookmark.source_url!))} />
+        </Section>
+      )}
+      <Button kind="danger" label="Delete" onPress={remove} />
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#09090b" },
-  content: { paddingBottom: 48 },
-  center: {
-    flex: 1,
-    backgroundColor: "#09090b",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 16,
-    padding: 24,
-  },
-  errorText: { color: "#f87171", fontSize: 15, textAlign: "center" },
-  backBtn: {
-    backgroundColor: "#27272a",
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-    borderRadius: 10,
-  },
-  backBtnText: { color: "#fafafa", fontSize: 14 },
-  backdrop: { width: "100%", height: 200, opacity: 0.5 },
-  body: { padding: 16, gap: 20 },
-  header: { flexDirection: "row", gap: 14, alignItems: "flex-start" },
-  poster: { width: 72, height: 108, borderRadius: 10 },
-  posterPlaceholder: {
-    backgroundColor: "#27272a",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  posterPlaceholderText: { color: "#71717a", fontWeight: "700", fontSize: 18 },
-  headerMeta: { flex: 1, gap: 6, paddingTop: 4 },
-  title: { color: "#fafafa", fontSize: 18, fontWeight: "700", lineHeight: 24 },
-  meta: { color: "#71717a", fontSize: 13 },
-  status: {
-    alignSelf: "flex-start",
-    backgroundColor: "#27272a",
-    color: "#a1a1aa",
-    fontSize: 12,
-    fontWeight: "600",
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
-  matchBanner: {
-    backgroundColor: "#451a03",
-    borderWidth: 1,
-    borderColor: "#92400e",
-    borderRadius: 12,
-    padding: 14,
-    alignItems: "center",
-  },
-  matchBannerText: { color: "#fbbf24", fontWeight: "600", fontSize: 14 },
-  section: { gap: 6 },
-  sectionLabel: { color: "#71717a", fontSize: 12, fontWeight: "600", textTransform: "uppercase" },
-  sectionText: { color: "#d4d4d8", fontSize: 14, lineHeight: 21 },
-  tags: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  tag: {
-    backgroundColor: "#27272a",
-    borderRadius: 6,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-  },
-  tagText: { color: "#a1a1aa", fontSize: 12 },
-  sourceBtn: {
-    borderWidth: 1,
-    borderColor: "#27272a",
-    borderRadius: 12,
-    padding: 14,
-    alignItems: "center",
-  },
-  sourceBtnText: { color: "#71717a", fontSize: 14 },
+  content: { padding: space.lg, gap: space.xl, paddingBottom: 48 },
+  header: { flexDirection: "row", gap: space.lg },
+  wrap: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
 });

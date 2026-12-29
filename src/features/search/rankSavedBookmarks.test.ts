@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Bookmark } from "@/types/database";
-import { rankSavedBookmarks } from "./rankSavedBookmarks";
+import { browseLibrary as rankSavedBookmarks } from "./rankSavedBookmarks";
 
 const base = {
   user_id: "user", type: "movie", provider: "generic", source_url: null, canonical_url: null,
@@ -24,5 +24,20 @@ describe("rankSavedBookmarks", () => {
     const item = { ...base, id: "one", title: "Arrival", provider: "netflix", status: "watching", mood_tags: ["thoughtful"], metadata: { genres: ["Sci-Fi"] } } as Bookmark;
     expect(rankSavedBookmarks([item], "", { provider: "netflix", status: "watching", genre: "sci-fi", mood: "Thoughtful" })).toEqual([item]);
     expect(rankSavedBookmarks([item], "", { provider: "youtube" })).toEqual([]);
+  });
+
+  it("filters by collection, type and items that need attention, and sorts by date saved", () => {
+    const items = [
+      { ...base, id: "old", title: "B", type: "video", collection_ids: ["c1"], created_at: "2025-01-01T00:00:00.000Z", metadata: { resolution_status: "unresolved" } },
+      { ...base, id: "new", title: "A", collection_ids: ["c1", "c2"], created_at: "2026-02-01T00:00:00.000Z", metadata: { resolution_status: "matched" } },
+      { ...base, id: "link", title: "C", metadata: { resolution_status: "unresolved", resolution_selected_by: "manual" } },
+    ] as Bookmark[];
+    const ids = (...args: [Parameters<typeof rankSavedBookmarks>[2], Parameters<typeof rankSavedBookmarks>[3]?]) => rankSavedBookmarks(items, "", ...args).map((item) => item.id);
+    expect(ids({ collection: "c1" })).toEqual(["new", "old"]);
+    expect(ids({ collection: "c1" }, "oldest")).toEqual(["old", "new"]);
+    expect(ids({ collection: "none" })).toEqual(["link"]);
+    expect(ids({ type: "video" })).toEqual(["old"]);
+    expect(ids({ attention: "yes" })).toEqual(["old"]);
+    expect(ids({}, "title")).toEqual(["new", "old", "link"]);
   });
 });

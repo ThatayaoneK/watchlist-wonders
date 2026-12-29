@@ -60,8 +60,8 @@ import {
   resolveAndFetchAvailability,
   type BookmarkAvailability,
 } from "@/services/watchAvailability";
-import { TmdbCandidatePicker } from "@/components/bookmarks/TmdbCandidatePicker";
-import { parseMatchCandidates, type EnrichmentMatchCandidate } from "@/lib/enrichmentSmartFill";
+import { OrganizeCard } from "@/components/detail/OrganizeCard";
+import { TitleMatchDialog } from "@/components/detail/TitleMatchDialog";
 import type { Bookmark } from "@/types/database";
 
 type Tab = "overview" | "details" | "similar";
@@ -113,6 +113,8 @@ const BookmarkDetail = () => {
   const attachFileRef = useRef<HTMLInputElement>(null);
 
   const [editTitle, setEditTitle] = useState("");
+  const [editType, setEditType] = useState<Bookmark["type"]>("other");
+  const [editYear, setEditYear] = useState("");
   const [editNotes, setEditNotes] = useState("");
   const [editStatus, setEditStatus] = useState<Bookmark["status"]>("backlog");
 
@@ -235,20 +237,6 @@ const BookmarkDetail = () => {
     },
   });
 
-  const selectResolutionMutation = useMutation({
-    mutationFn: (candidate: EnrichmentMatchCandidate) =>
-      bookmarkService.selectResolutionCandidate(id!, candidate),
-    onSuccess: (updated) => {
-      queryClient.invalidateQueries({ queryKey: ["bookmark", id] });
-      queryClient.invalidateQueries({ queryKey: ["bookmarks"] });
-      setResolutionPickerOpen(false);
-      toast({ title: "Match saved", description: updated.title });
-    },
-    onError: () => {
-      toast({ title: "Couldn't save match", description: "Please try again.", variant: "destructive" });
-    },
-  });
-
   const addSimilarMutation = useMutation({
     mutationFn: (item: { id: number; title: string; posterUrl: string | null; release_year: number | null; media_type: "movie" | "tv" }) =>
       bookmarkService.createBookmark({
@@ -269,9 +257,13 @@ const BookmarkDetail = () => {
     },
   });
 
+  // A matched title owns its type and year. "Change it" on the match corrects those.
+  const isTitleConfirmed = bookmark?.metadata?.resolution_status === "matched";
   const handleStartEdit = () => {
     if (bookmark) {
       setEditTitle(bookmark.title);
+      setEditType(bookmark.type);
+      setEditYear(bookmark.release_year ? String(bookmark.release_year) : "");
       setEditNotes(bookmark.notes || "");
       setEditStatus(bookmark.status);
       setIsEditing(true);
@@ -279,7 +271,12 @@ const BookmarkDetail = () => {
   };
 
   const handleSaveEdit = () => {
-    updateMutation.mutate({ title: editTitle, notes: editNotes || null, status: editStatus });
+    const year = Number(editYear);
+    if (!editTitle.trim()) return;
+    updateMutation.mutate({
+      title: editTitle.trim().slice(0, 300), notes: editNotes || null, status: editStatus,
+      ...(isTitleConfirmed ? {} : { type: editType, release_year: Number.isInteger(year) && year >= 1880 && year <= 2200 ? year : null }),
+    });
   };
 
   const handleStatusChange = (status: Bookmark["status"]) => {
@@ -289,8 +286,10 @@ const BookmarkDetail = () => {
   const rawTmdbId = bookmark?.metadata?.tmdb_id ?? bookmark?.metadata?.tmdbId;
   const tmdbId = (typeof rawTmdbId === "string" || typeof rawTmdbId === "number") ? rawTmdbId : undefined;
   const storedOverview = bookmark?.metadata?.overview as string | undefined;
+  // An item that is still unidentified must not show the cast of a guessed title.
+  const isUnidentified = ["unresolved", "needs_selection"].includes(String(bookmark?.metadata?.resolution_status));
   const { data: resolvedTmdbId } = useTmdbSearch(
-    !tmdbId ? bookmark?.title : null,
+    !tmdbId && !isUnidentified ? bookmark?.title : null,
     bookmark?.type || "movie",
     storedOverview,
   );
@@ -371,7 +370,6 @@ const BookmarkDetail = () => {
   const trailerUrl = bookmark.metadata?.trailer_url as string | undefined;
   const totalSeasons = typeof bookmark.metadata?.total_seasons === "number" ? bookmark.metadata.total_seasons : null;
   const totalEpisodes = typeof bookmark.metadata?.total_episodes === "number" ? bookmark.metadata.total_episodes : null;
-  const resolutionCandidates = parseMatchCandidates(bookmark.metadata?.match_candidates);
   const needsResolution =
     bookmark.metadata?.resolution_status === "needs_selection" ||
     (bookmark.metadata?.resolution_requires_selection === true && !bookmark.canonical_entity);
@@ -507,7 +505,7 @@ const BookmarkDetail = () => {
         </button>
 
         {/* Mark as watched — filled ring when active for immediate feedback */}
-        {needsResolution && resolutionCandidates.length > 0 && (
+        {needsResolution && (
           <button
             type="button"
             onClick={() => setResolutionPickerOpen(true)}
@@ -731,6 +729,8 @@ const BookmarkDetail = () => {
                 )}
               </div>
 
+              <OrganizeCard bookmark={bookmark} onFixMatch={() => setResolutionPickerOpen(true)} />
+
               {/* Creators and Cast card */}
               {(tmdbDetails?.director || (tmdbDetails?.cast && tmdbDetails.cast.length > 0)) && (
                 <div className="border border-white/[0.10] rounded-sm bg-[#141414] p-4 md:p-5">
@@ -932,6 +932,25 @@ const BookmarkDetail = () => {
               <Label htmlFor="edit-title" className="text-white/60">Title</Label>
               <Input id="edit-title" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} className="bg-white/5 border-white/10 text-white" />
             </div>
+            {!isTitleConfirmed && (
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-2">
+                  <Label htmlFor="edit-type" className="text-white/60">Type</Label>
+                  <Select value={editType} onValueChange={(value) => setEditType(value as Bookmark["type"])}>
+                    <SelectTrigger id="edit-type" className="bg-white/5 border-white/10 text-white"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {(["movie", "series", "episode", "video", "doc", "other"] as const).map((value) => (
+                        <SelectItem key={value} value={value}>{value === "doc" ? "Documentary" : value === "other" ? "Post or link" : value.charAt(0).toUpperCase() + value.slice(1)}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="edit-year" className="text-white/60">Year</Label>
+                  <Input id="edit-year" inputMode="numeric" maxLength={4} value={editYear} onChange={(event) => setEditYear(event.target.value.replace(/\D/g, ""))} className="bg-white/5 border-white/10 text-white" />
+                </div>
+              </div>
+            )}
             <div className="space-y-2">
               <Label htmlFor="edit-status" className="text-white/60">Status</Label>
               <Select value={editStatus} onValueChange={(v) => setEditStatus(v as Bookmark["status"])}>
@@ -1225,18 +1244,11 @@ const BookmarkDetail = () => {
       </div>
 
       {/* ── WATCH DIALOG ── */}
-      <TmdbCandidatePicker
+      <TitleMatchDialog
+        bookmark={bookmark}
         open={resolutionPickerOpen}
         onOpenChange={setResolutionPickerOpen}
-        candidates={resolutionCandidates}
-        extractedTitle={
-          typeof bookmark.metadata?.raw_title === "string" ? bookmark.metadata.raw_title : bookmark.title
-        }
-        onSelect={(candidate) => selectResolutionMutation.mutate(candidate)}
-        onSkip={() => {
-          bookmarkService.skipResolutionSelection(bookmark.id).catch(() => undefined);
-          setResolutionPickerOpen(false);
-        }}
+        onMoved={(movedTo) => navigate(`/b/${movedTo}`, { replace: true })}
       />
 
       <Dialog open={watchDialogOpen} onOpenChange={setWatchDialogOpen}>

@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { Loader2, Plus, Search } from "lucide-react";
+import { FolderOpen, Loader2, Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { buildLibraryGroups } from "../model";
 import { useLibraryBookmarks } from "../useLibraryBookmarks";
@@ -39,12 +39,16 @@ export default function LibraryPage() {
       <div className="space-y-10 px-5 py-10 sm:px-10 lg:px-14">
         <div className="flex items-center justify-between gap-4">
           <h1 className="text-2xl font-bold">Your saved library</h1>
-          <Button asChild variant="outline"><Link to="/search"><Search className="mr-2 h-4 w-4" />Search saved</Link></Button>
+          <div className="flex gap-2">
+            <Button asChild variant="outline"><Link to="/collections"><FolderOpen className="mr-2 h-4 w-4" />Collections</Link></Button>
+            <Button asChild variant="outline"><Link to="/search"><Search className="mr-2 h-4 w-4" />Search</Link></Button>
+          </div>
         </div>
         <LibraryRail title="Continue Watching" bookmarks={groups.continueWatching} />
         <LibraryRail title="Recently Saved" bookmarks={groups.recentlySaved} />
         {groups.savedByGenreOrMood.map((group) => <LibraryRail key={group.title} title={group.title} bookmarks={group.bookmarks} />)}
         <LibraryRail title="Needs Attention" bookmarks={groups.unresolved} />
+        {groups.unresolved.length > 0 && <Link to="/search?attention=yes" className="!mt-0 inline-block text-sm text-primary hover:underline">Review everything that needs attention</Link>}
         <LibraryRail title="All saved" bookmarks={groups.allSaved} />
         {query.hasNextPage && (
           <div className="flex justify-center">

@@ -1,5 +1,6 @@
-import { collection, doc, getDocs, orderBy, query, runTransaction } from "firebase/firestore";
+import { addDoc, collection, deleteDoc, doc, getDocs, orderBy, query, updateDoc } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
+import { cleanCollectionName } from "@watchmarks/shared/library";
 import type { BookmarkCollection } from "@/types/database";
 
 function getUid(): string {
@@ -12,41 +13,37 @@ function collectionsCol(uid: string) {
   return collection(db, "users", uid, "bookmarkCollections");
 }
 
-function collectionId(name: string): string {
-  let first = 0x811c9dc5;
-  let second = 0x9e3779b9;
-  for (let index = 0; index < name.length; index++) {
-    const code = name.charCodeAt(index);
-    first = Math.imul(first ^ code, 0x01000193);
-    second = Math.imul(second ^ (code + index), 0x85ebca6b);
+async function assertNameIsFree(name: string, exceptId?: string): Promise<void> {
+  const collections = await collectionService.getCollections();
+  if (collections.some((item) => item.id !== exceptId && item.name.toLowerCase() === name.toLowerCase())) {
+    throw new Error(`You already have a collection called "${name}".`);
   }
-  return `name_${(first >>> 0).toString(16)}${(second >>> 0).toString(16)}`;
 }
 
 export const collectionService = {
   async getCollections(): Promise<BookmarkCollection[]> {
-    const uid = getUid();
-    const snapshot = await getDocs(query(collectionsCol(uid), orderBy("created_at", "asc")));
-    return snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as BookmarkCollection));
+    const snapshot = await getDocs(query(collectionsCol(getUid()), orderBy("created_at", "asc")));
+    return snapshot.docs.map((item) => ({ ...item.data(), id: item.id } as BookmarkCollection));
   },
 
   async createCollection(name: string): Promise<BookmarkCollection> {
     const uid = getUid();
-    const normalizedName = name.trim().replace(/\s+/g, " ");
-    if (!normalizedName) throw new Error("Collection name is required");
-    if (normalizedName.length > 40) throw new Error("Collection names must be 40 characters or fewer");
-
-    const key = normalizedName.toLowerCase();
-    const ref = doc(db, "users", uid, "bookmarkCollections", collectionId(key));
+    const cleaned = cleanCollectionName(name);
+    await assertNameIsFree(cleaned);
     const now = new Date().toISOString();
+    const data = { user_id: uid, name: cleaned, created_at: now, updated_at: now };
+    const ref = await addDoc(collectionsCol(uid), data);
+    return { id: ref.id, ...data };
+  },
 
-    return runTransaction(db, async (transaction) => {
-      const existing = await transaction.get(ref);
-      if (existing.exists()) return { id: existing.id, ...existing.data() } as BookmarkCollection;
+  async renameCollection(id: string, name: string): Promise<void> {
+    const cleaned = cleanCollectionName(name);
+    await assertNameIsFree(cleaned, id);
+    await updateDoc(doc(collectionsCol(getUid()), id), { name: cleaned, updated_at: new Date().toISOString() });
+  },
 
-      const data = { user_id: uid, name: normalizedName, created_at: now, updated_at: now };
-      transaction.set(ref, data);
-      return { id: ref.id, ...data };
-    });
+  /** Removes only the collection. Its items stay in the library; the server takes the id off them. */
+  async deleteCollection(id: string): Promise<void> {
+    await deleteDoc(doc(collectionsCol(getUid()), id));
   },
 };

@@ -1,27 +1,30 @@
 import { createHash } from "node:crypto";
-import { extractSharedUrl, normalizeSharedUrl, type CaptureBookmarkRequest } from "@watchmarks/shared";
+import { extractSharedUrl, sourceKeyForUrl, type CaptureBookmarkRequest } from "@watchmarks/shared";
 
-export function normalizeCaptureRequest(request: CaptureBookmarkRequest) {
+export function normalizeCaptureRequest(request: Omit<CaptureBookmarkRequest, "surface"> & { surface: string }) {
   const rawUrl = extractSharedUrl(request.url, request.sharedText);
   let url: string | null = null;
   if (rawUrl) {
     const parsed = new URL(rawUrl);
     parsed.hash = "";
-    if ((parsed.protocol === "https:" && parsed.port === "443") || (parsed.protocol === "http:" && parsed.port === "80")) {
-      parsed.port = "";
-    }
     url = parsed.toString();
   }
-  const dedupeUrl = url ? normalizeSharedUrl(url) : null;
+  const dedupeUrl = url ? sourceKeyForUrl(url) : null;
   const title = request.sharedTitle?.trim() || null;
   const text = request.sharedText?.trim() || null;
-  const fingerprintBasis = dedupeUrl ?? `${title ?? ""}\n${text ?? ""}`.toLowerCase();
+  // With no link, the title field of a manual save is what the person typed.
+  const typedTitle = request.titleOverride ?? (request.surface === "manual" && !url ? title : null);
+  const fingerprintBasis = dedupeUrl ?? `${typedTitle ?? title ?? ""}\n${text ?? ""}`.trim().toLowerCase().replace(/\s+/g, " ");
   return {
     ...request,
     url,
     dedupeUrl,
     sharedTitle: title,
     sharedText: text,
+    titleOverride: request.titleOverride ?? null,
+    typedTitle,
     fingerprint: createHash("sha256").update(fingerprintBasis).digest("hex"),
   };
 }
+
+export type NormalizedCapture = ReturnType<typeof normalizeCaptureRequest>;

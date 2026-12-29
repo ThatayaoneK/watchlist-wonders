@@ -1,181 +1,123 @@
-import { useEffect, useState, useCallback } from "react";
-import {
-  View,
-  Text,
-  FlatList,
-  TouchableOpacity,
-  Image,
-  ActivityIndicator,
-  StyleSheet,
-  RefreshControl,
-} from "react-native";
-import { useRouter } from "expo-router";
-import { signOut } from "firebase/auth";
-import { auth } from "../lib/firebase";
-import { getSavedBookmarksPage, type MobileBookmarkCursor, type MobileBookmark } from "../lib/bookmarks";
+import { useMemo, useState } from "react";
+import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import type { Bookmark } from "@watchmarks/shared/database";
+import { browseLibrary, isUnresolvedBookmark, LIBRARY_SORTS, type LibraryFilters, type LibrarySort } from "@watchmarks/shared/library";
+import { useCaptures } from "../components/CaptureProvider";
+import { useLibrary } from "../components/LibraryProvider";
+import { Button, Chip, Field, Message, Poster, text } from "../components/ui";
+import { errorText } from "../lib/functions";
+import { PROVIDER_LABELS, STATUS_LABELS, TYPE_LABELS } from "../lib/labels";
+import { color, space } from "../lib/theme";
 
-const STATUS_LABELS: Record<string, string> = {
-  backlog: "Backlog",
-  watching: "Watching",
-  done: "Watched",
-  dropped: "Dropped",
-};
+const present = <T extends string>(items: Bookmark[], pick: (item: Bookmark) => T): T[] => [...new Set(items.map(pick))].sort();
 
-export default function SavedItemsScreen() {
+export default function LibraryScreen() {
   const router = useRouter();
-  const [bookmarks, setBookmarks] = useState<MobileBookmark[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const params = useLocalSearchParams<{ collection?: string }>();
+  const { items, collections, failed, retry } = useLibrary();
+  const { save } = useCaptures();
+  const [search, setSearch] = useState("");
+  const [adding, setAdding] = useState<string | null>(null);
+  const [addError, setAddError] = useState<string | null>(null);
+  const [showFilters, setShowFilters] = useState(false);
+  const [filters, setFilters] = useState<LibraryFilters>({});
+  const [sort, setSort] = useState<LibrarySort>("newest");
+  const bookmarks = useMemo(() => (items ?? []).map((item) => item.bookmark), [items]);
+  const active = useMemo(() => ({ ...filters, collection: params.collection }), [filters, params.collection]);
+  const shown = useMemo(() => browseLibrary(bookmarks, search, active, sort), [bookmarks, search, active, sort]);
+  const unresolved = useMemo(() => bookmarks.filter(isUnresolvedBookmark).length, [bookmarks]);
+  const collectionName = params.collection === "none" ? "Not in a collection" : collections.find((item) => item.id === params.collection)?.name;
+  const filterCount = Object.values(active).filter(Boolean).length;
+  const toggle = (key: keyof LibraryFilters, value: string) => setFilters((old) => ({ ...old, [key]: old[key] === value ? undefined : value }));
+  const clear = () => { setFilters({}); setSearch(""); router.setParams({ collection: undefined }); };
 
-  const [cursor, setCursor] = useState<MobileBookmarkCursor>();
-  const [loadingMore, setLoadingMore] = useState(false);
-  const load = useCallback(async () => {
+  const add = async () => {
     try {
-      const data = await getSavedBookmarksPage();
-      setBookmarks(data.bookmarks);
-      setCursor(data.nextCursor);
-      setError(null);
-    } catch {
-      setError("Could not load bookmarks.");
-    }
-  }, []);
-
-  useEffect(() => {
-    void load().finally(() => setLoading(false));
-  }, [load]);
-
-  const handleRefresh = async () => {
-    setRefreshing(true);
-    await load();
-    setRefreshing(false);
+      await save(adding ?? "", params.collection && params.collection !== "none" ? params.collection : undefined);
+      setAdding(null); setAddError(null);
+    } catch (error) { setAddError(errorText(error)); }
   };
 
-  const renderItem = ({ item }: { item: MobileBookmark }) => (
-    <TouchableOpacity
-      style={styles.item}
-      onPress={() => router.push(`/bookmark/${item.id}`)}
-      activeOpacity={0.7}
-    >
-      {item.poster_url ? (
-        <Image source={{ uri: item.poster_url }} style={styles.poster} />
-      ) : (
-        <View style={[styles.poster, styles.posterPlaceholder]}>
-          <Text style={styles.posterPlaceholderText}>
-            {item.title.slice(0, 2).toUpperCase()}
-          </Text>
-        </View>
-      )}
-      <View style={styles.itemMeta}>
-        <Text style={styles.itemTitle} numberOfLines={2}>
-          {item.title}
-        </Text>
-        <Text style={styles.itemSub}>
-          {item.type} · {STATUS_LABELS[item.status] ?? item.status}
-          {item.release_year ? ` · ${item.release_year}` : ""}
-        </Text>
-        {item.metadata?.resolution_status === "needs_selection" ? (
-          <Text style={styles.needsSelection}>Needs title match</Text>
-        ) : null}
-      </View>
-    </TouchableOpacity>
-  );
-
-  if (loading) {
-    return (
-      <View style={styles.center}>
-        <ActivityIndicator color="#fafafa" size="large" />
-      </View>
-    );
-  }
+  if (failed && !items) return <Message title="Couldn't load your library" detail="Check your connection and try again." action={{ label: "Try again", onPress: retry }} />;
+  if (!items) return <Message busy title="Loading your library" />;
 
   return (
     <View style={styles.root}>
-      <FlatList
-        data={bookmarks}
-        keyExtractor={(item) => item.id}
-        renderItem={renderItem}
-        contentContainerStyle={
-          bookmarks.length === 0 ? styles.emptyContainer : styles.listContent
-        }
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={handleRefresh}
-            tintColor="#fafafa"
-          />
-        }
-        ListFooterComponent={cursor ? (
-          <TouchableOpacity disabled={loadingMore} style={styles.signOut} onPress={async () => {
-            setLoadingMore(true);
-            try {
-              const page = await getSavedBookmarksPage(40, cursor);
-              setBookmarks(previous => [...new Map([...previous, ...page.bookmarks].map(b => [b.id, b])).values()]);
-              setCursor(page.nextCursor);
-              setError(null);
-            } catch { setError("Could not load more bookmarks. Please retry."); }
-            finally { setLoadingMore(false); }
-          }}><Text style={styles.signOutText}>{loadingMore ? "Loading…" : "Load more saved titles"}</Text></TouchableOpacity>
-        ) : null}
-        ListEmptyComponent={
-          <View style={styles.empty}>
-            <Text style={styles.emptyTitle}>Nothing saved yet</Text>
-            <Text style={styles.emptySub}>
-              Share links to Watchmarks to save movies and shows.
-            </Text>
+      <View style={styles.bar}>
+        <Field label="Search your library" value={search} onChangeText={setSearch} autoCorrect={false} returnKeyType="search" />
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row} keyboardShouldPersistTaps="handled">
+          <Chip label={adding === null ? "Add" : "Cancel"} onPress={() => { setAdding(adding === null ? "" : null); setAddError(null); }} />
+          <Chip label={filterCount ? `Filters (${filterCount})` : "Filters"} selected={showFilters} onPress={() => setShowFilters(!showFilters)} />
+          {unresolved > 0 && <Chip label={`Needs a title (${unresolved})`} selected={filters.attention === "yes"} onPress={() => toggle("attention", "yes")} />}
+          <Chip label="Collections" onPress={() => router.push("/collections")} />
+          <Chip label="Save history" onPress={() => router.push("/captures")} />
+          <Chip label="Settings" onPress={() => router.push("/settings")} />
+        </ScrollView>
+        {adding !== null && (
+          <View style={styles.add}>
+            <Field label="Paste a link or type a title" value={adding} onChangeText={setAdding} autoFocus autoCapitalize="none" onSubmitEditing={() => void add()} />
+            {addError && <Text style={text.error}>{addError}</Text>}
+            <Button kind="primary" label="Save" disabled={!adding.trim()} onPress={() => void add()} />
           </View>
-        }
-        ListHeaderComponent={
-          error ? (
-            <Text style={styles.error}>{error}</Text>
-          ) : null
-        }
+        )}
+        {showFilters && (
+          <View style={styles.filters}>
+            <Options title="Sort" options={LIBRARY_SORTS} value={sort} onPick={(value) => setSort(value as LibrarySort)} />
+            <Options title="Saved from" options={present(bookmarks, (item) => item.provider).map((value) => ({ value, label: PROVIDER_LABELS[value] }))} value={filters.provider} onPick={(value) => toggle("provider", value)} />
+            <Options title="Type" options={present(bookmarks, (item) => item.type).map((value) => ({ value, label: TYPE_LABELS[value] }))} value={filters.type} onPick={(value) => toggle("type", value)} />
+            <Options title="Status" options={present(bookmarks, (item) => item.status).map((value) => ({ value, label: STATUS_LABELS[value] }))} value={filters.status} onPick={(value) => toggle("status", value)} />
+          </View>
+        )}
+        {collectionName && (
+          <View style={styles.collection}><Text style={text.title}>{collectionName}</Text><Button kind="quiet" label="Show all" onPress={() => router.setParams({ collection: undefined })} /></View>
+        )}
+      </View>
+      <FlatList
+        data={shown}
+        keyExtractor={(item) => item.id}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={shown.length ? undefined : { flexGrow: 1 }}
+        renderItem={({ item }) => <Row item={item} onPress={() => router.push(`/bookmark/${item.id}`)} />}
+        ListEmptyComponent={bookmarks.length
+          ? <Message title="Nothing matches" detail="Try another search or fewer filters." action={{ label: "Clear search and filters", onPress: clear }} />
+          : <Message title="Your library is empty" detail="In any app, tap Share and choose Watchmarks. You can also tap Add above." />}
       />
-      <TouchableOpacity
-        style={styles.signOut}
-        onPress={() => signOut(auth)}
-      >
-        <Text style={styles.signOutText}>Sign out</Text>
-      </TouchableOpacity>
+    </View>
+  );
+}
+
+function Row({ item, onPress }: { item: Bookmark; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.item, pressed && { opacity: 0.7 }]}>
+      <Poster url={item.poster_url} title={item.title} />
+      <View style={{ flex: 1, gap: 4 }}>
+        <Text style={text.item} numberOfLines={2}>{item.title}</Text>
+        <Text style={text.muted}>{[TYPE_LABELS[item.type], item.release_year, PROVIDER_LABELS[item.provider], STATUS_LABELS[item.status]].filter(Boolean).join(" · ")}</Text>
+        {isUnresolvedBookmark(item) && <Text style={text.warning}>{item.metadata?.resolution_status === "needs_selection" ? "Choose a title" : "No title found yet"}</Text>}
+      </View>
+    </Pressable>
+  );
+}
+
+function Options({ title, options, value, onPick }: { title: string; options: ReadonlyArray<{ value: string; label: string }>; value?: string; onPick: (value: string) => void }) {
+  if (!options.length) return null;
+  return (
+    <View style={{ gap: space.xs }}>
+      <Text style={text.muted}>{title}</Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
+        {options.map((option) => <Chip key={option.value} label={option.label} selected={option.value === value} onPress={() => onPick(option.value)} />)}
+      </ScrollView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#09090b" },
-  center: { flex: 1, backgroundColor: "#09090b", alignItems: "center", justifyContent: "center" },
-  listContent: { paddingVertical: 8 },
-  emptyContainer: { flex: 1, alignItems: "center", justifyContent: "center", padding: 32 },
-  empty: { alignItems: "center", gap: 8 },
-  emptyTitle: { fontSize: 18, fontWeight: "600", color: "#fafafa" },
-  emptySub: { fontSize: 14, color: "#71717a", textAlign: "center" },
-  error: { color: "#f87171", fontSize: 13, padding: 16 },
-  item: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    gap: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "#27272a",
-  },
-  poster: { width: 52, height: 78, borderRadius: 8 },
-  posterPlaceholder: {
-    backgroundColor: "#27272a",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  posterPlaceholderText: { color: "#71717a", fontWeight: "700", fontSize: 14 },
-  itemMeta: { flex: 1, gap: 4 },
-  itemTitle: { color: "#fafafa", fontSize: 15, fontWeight: "600", lineHeight: 20 },
-  itemSub: { color: "#71717a", fontSize: 12 },
-  needsSelection: {
-    color: "#fbbf24",
-    fontSize: 11,
-    fontWeight: "600",
-    marginTop: 2,
-  },
-  signOut: { padding: 16, alignItems: "center" },
-  signOutText: { color: "#71717a", fontSize: 14 },
+  root: { flex: 1 },
+  bar: { padding: space.md, gap: space.sm, borderBottomWidth: 1, borderBottomColor: color.border },
+  row: { gap: space.sm, alignItems: "center" },
+  add: { gap: space.sm },
+  filters: { gap: space.sm },
+  collection: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  item: { flexDirection: "row", alignItems: "center", gap: space.md, padding: space.md, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.border },
 });
-

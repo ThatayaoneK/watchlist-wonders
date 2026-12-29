@@ -1,0 +1,36 @@
+// Loaded with NODE_OPTIONS=--require into the Functions emulator, so that end-to-end
+// tests never call the real title database and need no API key.
+const Module = require("node:module");
+const titles = [
+  { id: 329865, media_type: "movie", title: "Arrival", original_title: "Arrival", release_date: "2016-11-10", popularity: 60, vote_count: 18000, vote_average: 7.6, overview: "A linguist works with the military to communicate with visitors.", genre_ids: [18, 878], poster_path: null, backdrop_path: null, imdb_id: "tt2543164", runtime: 116 },
+  { id: 438631, media_type: "movie", title: "Dune", original_title: "Dune", release_date: "2021-09-15", popularity: 90, vote_count: 12000, vote_average: 7.8, overview: "Paul Atreides travels to a dangerous planet.", genre_ids: [878, 12], poster_path: null, backdrop_path: null, imdb_id: "tt1160419", runtime: 155 },
+];
+/** Null for any other host, which is then fetched normally. */
+function answer(value) {
+  const url = new URL(value);
+  if (url.hostname !== "api.themoviedb.org") return null;
+  const detail = url.pathname.match(/\/3\/(movie|tv)\/(\d+)$/);
+  if (detail) {
+    const found = titles.find((item) => item.media_type === detail[1] && item.id === Number(detail[2]));
+    return found ? { status: 200, body: { ...found, genres: [{ id: 18, name: "Drama" }], external_ids: { imdb_id: found.imdb_id } } } : { status: 404, body: {} };
+  }
+  if (url.pathname.startsWith("/3/search/")) {
+    const query = (url.searchParams.get("query") ?? "").toLowerCase();
+    const type = url.pathname.split("/").pop();
+    return { status: 200, body: { page: 1, results: titles.filter((item) => (type === "multi" || type === item.media_type) && query.includes(item.title.toLowerCase())) } };
+  }
+  return { status: 200, body: { results: [], movie_results: [], tv_results: [], tv_episode_results: [] } };
+}
+
+const load = Module._load;
+Module._load = function patched(request, ...rest) {
+  const loaded = load.call(this, request, ...rest);
+  if (typeof loaded?.safeFetcher === "function" && !loaded.safeFetcher.isFake) {
+    const real = loaded.safeFetcher;
+    loaded.safeFetcher = Object.assign(async (url, options) => {
+      const fake = answer(url);
+      return fake ? { url, status: fake.status, text: () => JSON.stringify(fake.body) } : real(url, options);
+    }, { isFake: true });
+  }
+  return loaded;
+};

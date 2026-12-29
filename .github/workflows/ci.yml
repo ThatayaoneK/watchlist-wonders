@@ -65,7 +65,8 @@ jobs:
       - run: npm run test:rules
 
   e2e-core:
-    runs-on: ubuntu-latest
+    # The installed Playwright version has no Chromium for newer Ubuntu images.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

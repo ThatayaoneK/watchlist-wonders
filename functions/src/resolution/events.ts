@@ -1,8 +1,11 @@
 import { createHash } from "node:crypto";
-import { getFirestore, Timestamp } from "firebase-admin/firestore";
+import { getFirestore, type DocumentData } from "firebase-admin/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { incrementMetric } from "../admin/metrics";
 import type { ResolutionCandidate } from "../pipeline/types";
+import { SelectTitleRequestSchema, type SelectTitleResponse } from "@watchmarks/shared";
+import { applyTitle, loadTitle, rejectTitles } from "../capture/resolveTitle";
+import { tmdbApiKey } from "../enrich";
 
 type ResolutionAction =
   | "auto_matched"
@@ -171,13 +174,46 @@ export async function logResolutionEvent(input: ResolutionEventInput): Promise<v
   }
 }
 
+async function selectV2(uid: string, bookmarkId: string, request: unknown, data: DocumentData): Promise<SelectTitleResponse> {
+  const parsed = SelectTitleRequestSchema.safeParse(request);
+  if (!parsed.success) throw new HttpsError("invalid-argument", "A valid title is required.");
+  const { action, candidate } = parsed.data;
+  const candidates: unknown[] = Array.isArray(data.resolution?.candidates) ? data.resolution.candidates : [];
+  const event = {
+    userId: uid, bookmarkId, platform: data.source?.platform ?? null, rawTitle: data.source?.rawTitle ?? null,
+    sourceUrl: data.source?.originalUrl ?? null, candidates,
+  };
+  if (action === "skipped") {
+    // Deciding later changes nothing, and must never undo a match.
+    await incrementMetric("resolution.user_skipped");
+    const status = data.resolution?.status === "matched" ? "saved" : data.resolution?.status === "needs_selection" ? "needs_selection" : "unresolved";
+    return { ok: true, status, bookmarkId };
+  }
+  if (action === "manual") {
+    await rejectTitles(uid, bookmarkId);
+    await incrementMetric("resolution.user_manual");
+    await logResolutionEvent({ ...event, action: "manual", status: "unresolved" });
+    return { ok: true, status: "unresolved", bookmarkId };
+  }
+  if (!candidate) throw new HttpsError("invalid-argument", "A valid title is required.");
+  const title = await loadTitle(candidate);
+  const result = await applyTitle(uid, bookmarkId, title);
+  const rank = candidates.findIndex((item) => {
+    const known = normalizeCandidate(item);
+    return known?.tmdbId === candidate.tmdbId && known.type === candidate.mediaType;
+  }) + 1;
+  await incrementMetric("resolution.user_selected");
+  await logResolutionEvent({ ...event, action: "user_selected", status: "matched", confidence: 1, confidenceBand: "high", selectedCandidate: title, selectedRank: rank || null });
+  return { ok: true, ...result };
+}
+
 export const selectResolutionCandidate = onCall<{
   bookmarkId?: string;
   action?: "selected" | "skipped" | "manual";
   candidate?: unknown;
 }>(
-  { timeoutSeconds: 20, memory: "256MiB", cors: true },
-  async (request) => {
+  { timeoutSeconds: 30, memory: "256MiB", cors: true, secrets: [tmdbApiKey] },
+  async (request): Promise<SelectTitleResponse> => {
     if (!request.auth) throw new HttpsError("unauthenticated", "Sign in required.");
     const uid = request.auth.uid;
     const bookmarkId = asString(request.data?.bookmarkId);
@@ -196,27 +232,16 @@ export const selectResolutionCandidate = onCall<{
       data.metadata && typeof data.metadata === "object" && !Array.isArray(data.metadata)
         ? (data.metadata as Record<string, unknown>)
         : {};
-    const source = data.source && typeof data.source === "object" && !Array.isArray(data.source)
-      ? data.source as Record<string, unknown> : {};
-    const media = data.media && typeof data.media === "object" && !Array.isArray(data.media)
-      ? data.media as Record<string, unknown> : {};
-    const resolution = data.resolution && typeof data.resolution === "object" && !Array.isArray(data.resolution)
-      ? data.resolution as Record<string, unknown> : {};
     const isV2 = data.schemaVersion === 2;
-    const candidatesValue = isV2 ? resolution.candidates : metadata.match_candidates;
+    if (isV2) return selectV2(uid, bookmarkId, request.data, data);
+    const candidatesValue = metadata.match_candidates;
     const candidates = Array.isArray(candidatesValue) ? candidatesValue : [];
-    const provider = asString(isV2 ? source.platform : data.provider) ?? null;
-    const rawTitle = asString(isV2 ? source.rawTitle : metadata.raw_title) ?? asString(isV2 ? media.title : data.title);
-    const sourceUrl = asString(isV2 ? source.originalUrl : data.source_url) ?? asString(isV2 ? source.canonicalUrl : data.canonical_url);
+    const provider = asString(data.provider);
+    const rawTitle = asString(metadata.raw_title) ?? asString(data.title);
+    const sourceUrl = asString(data.source_url) ?? asString(data.canonical_url);
 
     if (action !== "selected") {
-      await ref.update(isV2
-        ? {
-            updatedAt: Timestamp.now(),
-            "resolution.status": action === "manual" ? "unresolved" : "needs_selection",
-            "resolution.selectedBy": action === "manual" ? "manual" : null,
-          }
-        : {
+      await ref.update({
             updated_at: new Date().toISOString(),
             "metadata.resolution_status": action === "manual" ? "unresolved" : "needs_selection",
             "metadata.resolution_selected_by": action === "manual" ? "manual" : null,
@@ -230,13 +255,13 @@ export const selectResolutionCandidate = onCall<{
         platform: provider,
         rawTitle,
         sourceUrl,
-        confidence: asNumber(isV2 ? resolution.confidence : metadata.resolution_confidence),
+        confidence: asNumber(metadata.resolution_confidence),
         confidenceBand: metadata.resolution_confidence_band === "high" || metadata.resolution_confidence_band === "medium" || metadata.resolution_confidence_band === "low"
           ? metadata.resolution_confidence_band
           : null,
         candidates,
       });
-      return { ok: true };
+      return { ok: true, status: action === "manual" ? "unresolved" : "needs_selection", bookmarkId };
     }
 
     const selectedRecord = candidateRecord(request.data?.candidate);
@@ -298,23 +323,7 @@ export const selectResolutionCandidate = onCall<{
         ...(asStringArray(selectedRecord.genres).length ? { "metadata.genres": asStringArray(selectedRecord.genres) } : {}),
         ...(asNumber(selectedRecord.voteAverage) !== null ? { "metadata.vote_average": asNumber(selectedRecord.voteAverage) } : {}),
       };
-    const v2Selection = {
-      "media.title": normalized.title,
-      "media.type": toBookmarkType(selectedRecord, mediaType),
-      "media.posterUrl": normalized.poster,
-      "media.backdropUrl": asString(selectedRecord.backdropUrl) ?? null,
-      "media.releaseYear": normalized.year,
-      "media.runtimeMinutes": asNumber(selectedRecord.runtimeMinutes),
-      "source.canonicalUrl": `https://www.themoviedb.org/${mediaType}/${normalized.tmdbId}`,
-      "resolution.status": "matched",
-      "resolution.provider": "tmdb",
-      "resolution.externalId": String(normalized.tmdbId),
-      "resolution.confidence": normalized.confidence,
-      "resolution.selectedBy": "user",
-      "resolution.candidates": candidateHistory,
-      updatedAt: Timestamp.now(),
-    };
-    await ref.update(isV2 ? v2Selection : legacySelection);
+    await ref.update(legacySelection);
 
     await incrementMetric("resolution.user_selected");
     await incrementMetric(`resolution.selected_rank.${rank}`);
@@ -332,6 +341,6 @@ export const selectResolutionCandidate = onCall<{
       selectedCandidate: selectedRecord,
       selectedRank: rank,
     });
-    return { ok: true };
+    return { ok: true, status: "saved", bookmarkId };
   },
 );

@@ -1,4 +1,7 @@
+import { bookmarkGenres, isUnresolvedBookmark } from "@watchmarks/shared/library";
 import type { Bookmark } from "@/types/database";
+
+export { isUnresolvedBookmark };
 
 export interface LibraryGroup {
   title: string;
@@ -10,16 +13,6 @@ function timestamp(value: string | null | undefined): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-function genresFor(bookmark: Bookmark): string[] {
-  const raw = bookmark.metadata?.genres;
-  if (Array.isArray(raw)) return raw.filter((value): value is string => typeof value === "string");
-  return [];
-}
-
-export function isUnresolvedBookmark(bookmark: Bookmark): boolean {
-  return bookmark.enriched === false || Boolean(bookmark.enrich_fail_reason)
-    || ["unresolved", "needs_selection", "pending", "failed"].includes(String(bookmark.metadata?.resolution_status));
-}
 
 export function buildLibraryGroups(bookmarks: Bookmark[]): {
   watchNext: Bookmark | null;
@@ -39,7 +32,7 @@ export function buildLibraryGroups(bookmarks: Bookmark[]): {
   const buckets = new Map<string, Bookmark[]>();
 
   for (const bookmark of saved) {
-    const labels = [...genresFor(bookmark), ...bookmark.mood_tags].filter(Boolean);
+    const labels = [...bookmarkGenres(bookmark), ...bookmark.mood_tags].filter(Boolean);
     for (const label of new Set(labels)) {
       const normalized = label.trim();
       if (!normalized) continue;

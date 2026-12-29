@@ -28,6 +28,7 @@
     "pretest": "npm run build:shared",
     "test": "vitest run",
     "test:watch": "vitest",
+    "pretest:rules": "npm run build:shared",
     "test:rules": "firebase emulators:exec --only firestore,storage --project demo-watchmarks \"vitest run --config vitest.rules.config.ts\"",
     "test:e2e": "playwright test",
     "mobile:start": "npm --workspace apps/mobile run start",

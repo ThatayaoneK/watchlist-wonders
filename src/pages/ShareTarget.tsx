@@ -194,9 +194,11 @@ const ShareTarget = () => {
     setIsSelecting(true);
     try {
       const confirmed = await confirmCaptureCandidate({ captureId: captureResult.captureId, candidate });
-      if (confirmed.status !== "saved") throw new Error("Candidate confirmation did not complete.");
+      if (confirmed.status !== "saved" && confirmed.status !== "duplicate") throw new Error("Candidate confirmation did not complete.");
       await queryClient.invalidateQueries({ queryKey: ["bookmarks"] });
-      toast({ title: "Matched", description: `Saved as "${candidate.title}".` });
+      toast(confirmed.status === "duplicate"
+        ? { title: "Already saved", description: `"${candidate.title}" is already in your library.` }
+        : { title: "Matched", description: `Saved as "${candidate.title}".` });
       navigate(`/b/${confirmed.bookmarkId}`, { replace: true });
     } catch {
       setCaptureError("Could not apply this match.");

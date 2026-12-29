@@ -26,6 +26,11 @@
       "import": "./dist/esm/deep-links.js",
       "require": "./dist/cjs/deep-links.js"
     },
+    "./urls": {
+      "types": "./dist/types/urls.d.ts",
+      "import": "./dist/esm/urls.js",
+      "require": "./dist/cjs/urls.js"
+    },
     "./bookmark": {
       "types": "./dist/types/bookmark.d.ts",
       "import": "./dist/esm/bookmark.js",
@@ -60,6 +65,26 @@
       "require": "./dist/cjs/availability.js",
       "types": "./dist/types/availability.d.ts",
       "import": "./dist/esm/availability.js"
+    },
+    "./library": {
+      "types": "./dist/types/library.d.ts",
+      "import": "./dist/esm/library.js",
+      "require": "./dist/cjs/library.js"
+    },
+    "./savedExport": {
+      "types": "./dist/types/savedExport.d.ts",
+      "import": "./dist/esm/savedExport.js",
+      "require": "./dist/cjs/savedExport.js"
+    },
+    "./lifecycle": {
+      "types": "./dist/types/lifecycle.d.ts",
+      "import": "./dist/esm/lifecycle.js",
+      "require": "./dist/cjs/lifecycle.js"
+    },
+    "./bookmarkPatch": {
+      "types": "./dist/types/bookmarkPatch.d.ts",
+      "import": "./dist/esm/bookmarkPatch.js",
+      "require": "./dist/cjs/bookmarkPatch.js"
     }
   },
   "dependencies": {

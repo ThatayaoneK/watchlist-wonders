@@ -4,3 +4,8 @@ export * from "./deep-links";
 export * from "./errors";
 export * from "./functions";
 export * from "./media";
+export * from "./urls";
+export * from "./savedExport";
+export * from "./library";
+export * from "./database";
+export { normalizeBookmark } from "./bookmarkNormalizer";

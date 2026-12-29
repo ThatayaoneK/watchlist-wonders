@@ -454,9 +454,9 @@ export function QuickAddBar({
             return;
           }
           try {
-            await confirmCaptureCandidate({ captureId: pendingCaptureId, candidate });
+            const confirmed = await confirmCaptureCandidate({ captureId: pendingCaptureId, candidate });
             queryClient.invalidateQueries({ queryKey: queryKeys.bookmarks.all });
-            toast.success(`Matched to "${candidate.title}".`);
+            toast.success(confirmed.status === "duplicate" ? `"${candidate.title}" is already in your library.` : `Matched to "${candidate.title}".`);
           } catch (err) {
             toast.error(getSafeErrorMessage(err, "Could not apply this match."));
           } finally {

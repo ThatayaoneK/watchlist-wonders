@@ -16,12 +16,12 @@ describe("compound media identity", () => {
       { id: "youtube", "resolution.externalId": "12", "resolution.provider": "youtube", "media.type": "movie" },
       { id: "series", "resolution.externalId": "12", "resolution.provider": "tmdb", "media.type": "series" },
     ];
-    expect(await findExistingBookmark("alice", null, 12, "movie")).toBeNull();
-    expect(await findExistingBookmark("alice", null, 12, "tv")).toBe("series");
+    expect(await findExistingBookmark("alice", [], 12, "movie")).toBeNull();
+    expect(await findExistingBookmark("alice", [], 12, "tv")).toBe("series");
   });
   it("matches legacy media only within its type", async () => {
     state.rows = [{ id: "legacy", "metadata.tmdb_id": 12, type: "movie" }];
-    expect(await findExistingBookmark("alice", null, 12, "tv")).toBeNull();
-    expect(await findExistingBookmark("alice", null, 12, "movie")).toBe("legacy");
+    expect(await findExistingBookmark("alice", [], 12, "tv")).toBeNull();
+    expect(await findExistingBookmark("alice", [], 12, "movie")).toBe("legacy");
   });
 });

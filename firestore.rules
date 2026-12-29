@@ -18,6 +18,10 @@ service cloud.firestore {
         || (data[field] is string && data[field].size() <= maxLength);
     }
 
+    function validCollectionIds(ids) {
+      return ids is list && ids.size() <= 20;
+    }
+
     function isBookmarkV2(data) {
       return 'schemaVersion' in data && data.schemaVersion == 2;
     }
@@ -39,8 +43,9 @@ service cloud.firestore {
           'tmdb', 'context', 'auto_tags', 'embedding_ref', 'fingerprint',
           'canonical_entity', 'cluster_id', 'last_viewed_at', 'view_count',
           'importance_score', 'pending_cluster_assignment', 'pipeline_version',
-          'created_at', 'updated_at'
+          'created_at', 'updated_at', 'collection_ids'
         ])
+        && (!('collection_ids' in data) || validCollectionIds(data.collection_ids))
         && data.user_id == uid
         && data.title is string && data.title.size() > 0 && data.title.size() <= 300
         && data.type in ['movie', 'series', 'episode', 'video', 'doc', 'other']
@@ -99,7 +104,7 @@ service cloud.firestore {
           'title', 'status', 'tags', 'mood_tags', 'notes', 'metadata',
           'last_shown_at', 'shown_count', 'user_rating', 'user_review',
           'watched_at', 'is_vaulted', 'priority',
-          'queue_status', 'progress_percent', 'updated_at'
+          'queue_status', 'progress_percent', 'updated_at', 'collection_ids'
         ])
         && (request.resource.data.metadata == resource.data.metadata
           || request.resource.data.metadata.diff(resource.data.metadata).affectedKeys().hasOnly([
@@ -107,6 +112,50 @@ service cloud.firestore {
             'youtube_trailer_url', 'watched_with', 'lifecycle_state',
             'lifecycle_updated_at'
           ]));
+    }
+
+    function validLibraryState(library) {
+      return library is map
+        && library.keys().hasAll([
+          'state', 'scheduledAt', 'progressPercent', 'priority', 'queueState',
+          'tags', 'moodTags', 'notes', 'rating', 'review', 'watchedAt',
+          'lastShownAt', 'shownCount'
+        ])
+        && library.keys().hasOnly([
+          'state', 'scheduledAt', 'progressPercent', 'priority', 'queueState',
+          'tags', 'moodTags', 'notes', 'rating', 'review', 'watchedAt',
+          'lastShownAt', 'shownCount', 'episodesWatched', 'totalEpisodes',
+          'trailerUrl', 'watchedWith', 'collectionIds'
+        ])
+        && (!('collectionIds' in library) || validCollectionIds(library.collectionIds))
+        && library.state in ['saved', 'watching', 'watched', 'dropped']
+        && (library.scheduledAt == null || library.scheduledAt is timestamp)
+        && library.progressPercent is number
+        && library.progressPercent >= 0 && library.progressPercent <= 100
+        && library.priority is number
+        && library.priority >= -100000 && library.priority <= 100000
+        && library.queueState in ['queued', 'up_next', 'in_progress', 'completed']
+        && library.tags is list && library.tags.size() <= 30
+        && library.moodTags is list && library.moodTags.size() <= 25
+        && (library.notes == null
+          || (library.notes is string && library.notes.size() <= 5000))
+        && (library.rating == null
+          || (library.rating is int && library.rating >= 1 && library.rating <= 5))
+        && (library.review == null
+          || (library.review is string && library.review.size() <= 5000))
+        && (library.watchedAt == null || library.watchedAt is timestamp)
+        && (library.lastShownAt == null || library.lastShownAt is timestamp)
+        && library.shownCount is int && library.shownCount >= 0;
+    }
+
+    function validVisibility(visibility) {
+      return visibility is map
+        && visibility.keys().hasAll(['isPublic', 'isVaulted', 'shareToken'])
+        && visibility.keys().hasOnly(['isPublic', 'isVaulted', 'shareToken'])
+        && visibility.isPublic is bool && visibility.isVaulted is bool
+        && !(visibility.isPublic && visibility.isVaulted)
+        && (visibility.shareToken == null
+          || (visibility.shareToken is string && visibility.shareToken.size() <= 200));
     }
 
     function validBookmarkV2(data, uid) {
@@ -129,7 +178,9 @@ service cloud.firestore {
           'originalUrl', 'canonicalUrl', 'platform', 'rawTitle', 'capturedAt', 'captureId'
         ])
         && data.source.keys().hasOnly([
-          'originalUrl', 'canonicalUrl', 'platform', 'rawTitle', 'capturedAt', 'captureId'
+          'originalUrl', 'canonicalUrl', 'platform', 'rawTitle', 'capturedAt', 'captureId',
+          'kind', 'surface', 'externalId', 'title', 'author', 'description',
+          'thumbnailUrl', 'durationSeconds', 'publishedAt'
         ])
         && (data.source.originalUrl == null
           || (data.source.originalUrl is string && data.source.originalUrl.size() <= 2048))
@@ -149,7 +200,9 @@ service cloud.firestore {
           'type', 'title', 'posterUrl', 'backdropUrl', 'releaseYear', 'runtimeMinutes'
         ])
         && data.media.keys().hasOnly([
-          'type', 'title', 'posterUrl', 'backdropUrl', 'releaseYear', 'runtimeMinutes'
+          'type', 'title', 'posterUrl', 'backdropUrl', 'releaseYear', 'runtimeMinutes',
+          'originalTitle', 'description', 'genres', 'imdbId', 'seasonNumber',
+          'episodeNumber', 'episodeTitle'
         ])
         && data.media.type in ['movie', 'series', 'episode', 'video', 'documentary', 'other']
         && data.media.title is string && data.media.title.size() > 0 && data.media.title.size() <= 300
@@ -179,43 +232,8 @@ service cloud.firestore {
         && (!('selectedBy' in data.resolution)
           || data.resolution.selectedBy == null
           || data.resolution.selectedBy in ['auto', 'user', 'manual'])
-        && data.library is map
-        && data.library.keys().hasAll([
-          'state', 'scheduledAt', 'progressPercent', 'priority', 'queueState',
-          'tags', 'moodTags', 'notes', 'rating', 'review', 'watchedAt',
-          'lastShownAt', 'shownCount'
-        ])
-        && data.library.keys().hasOnly([
-          'state', 'scheduledAt', 'progressPercent', 'priority', 'queueState',
-          'tags', 'moodTags', 'notes', 'rating', 'review', 'watchedAt',
-          'lastShownAt', 'shownCount', 'episodesWatched', 'totalEpisodes',
-          'trailerUrl', 'watchedWith'
-        ])
-        && data.library.state in ['saved', 'watching', 'watched', 'dropped']
-        && (data.library.scheduledAt == null || data.library.scheduledAt is timestamp)
-        && data.library.progressPercent is number
-        && data.library.progressPercent >= 0 && data.library.progressPercent <= 100
-        && data.library.priority is number
-        && data.library.priority >= -100000 && data.library.priority <= 100000
-        && data.library.queueState in ['queued', 'up_next', 'in_progress', 'completed']
-        && data.library.tags is list && data.library.tags.size() <= 30
-        && data.library.moodTags is list && data.library.moodTags.size() <= 25
-        && (data.library.notes == null
-          || (data.library.notes is string && data.library.notes.size() <= 5000))
-        && (data.library.rating == null
-          || (data.library.rating is int && data.library.rating >= 1 && data.library.rating <= 5))
-        && (data.library.review == null
-          || (data.library.review is string && data.library.review.size() <= 5000))
-        && (data.library.watchedAt == null || data.library.watchedAt is timestamp)
-        && (data.library.lastShownAt == null || data.library.lastShownAt is timestamp)
-        && data.library.shownCount is int && data.library.shownCount >= 0
-        && data.visibility is map
-        && data.visibility.keys().hasAll(['isPublic', 'isVaulted', 'shareToken'])
-        && data.visibility.keys().hasOnly(['isPublic', 'isVaulted', 'shareToken'])
-        && data.visibility.isPublic is bool && data.visibility.isVaulted is bool
-        && !(data.visibility.isPublic && data.visibility.isVaulted)
-        && (data.visibility.shareToken == null
-          || (data.visibility.shareToken is string && data.visibility.shareToken.size() <= 200))
+        && validLibraryState(data.library)
+        && validVisibility(data.visibility)
         && (data.availability == null || data.availability is map)
         && data.intelligence is map
         && data.intelligence.keys().hasAll([
@@ -235,6 +253,9 @@ service cloud.firestore {
 
     function validClientBookmarkV2Create(data, uid) {
       return validBookmarkV2(data, uid)
+        && data.source.keys().hasOnly([
+          'originalUrl', 'canonicalUrl', 'platform', 'rawTitle', 'capturedAt', 'captureId'
+        ])
         && data.visibility.isPublic == false
         && data.visibility.shareToken == null
         && data.availability == null
@@ -255,18 +276,25 @@ service cloud.firestore {
         && data.intelligence.viewCount == 0;
     }
 
+    // Only what a person may change is checked again. Checking the whole item goes
+    // over the 1,000 expression limit once the server has filled in a real save.
     function validClientBookmarkV2Update() {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'media', 'library', 'visibility', 'updatedAt'
         ])
-        && request.resource.data.media.diff(resource.data.media).affectedKeys().hasOnly(['title'])
-        && request.resource.data.library.diff(resource.data.library).affectedKeys().hasOnly([
-          'state', 'scheduledAt', 'progressPercent', 'priority', 'queueState',
-          'tags', 'moodTags', 'notes', 'rating', 'review', 'watchedAt',
-          'lastShownAt', 'shownCount', 'episodesWatched', 'totalEpisodes',
-          'trailerUrl', 'watchedWith'
-        ])
-        && request.resource.data.visibility.diff(resource.data.visibility).affectedKeys().hasOnly(['isVaulted']);
+        && request.resource.data.media.diff(resource.data.media).affectedKeys().hasOnly(
+          // The type of a confirmed title belongs to the match, so it is corrected by picking another title.
+          resource.data.resolution.status == 'matched' ? ['title'] : ['title', 'type', 'releaseYear'])
+        && request.resource.data.visibility.diff(resource.data.visibility).affectedKeys().hasOnly(['isVaulted'])
+        && request.resource.data.updatedAt is timestamp
+        && request.resource.data.media.title is string
+        && request.resource.data.media.title.size() > 0 && request.resource.data.media.title.size() <= 300
+        && request.resource.data.media.type in ['movie', 'series', 'episode', 'video', 'documentary', 'other']
+        && (request.resource.data.media.releaseYear == null
+          || (request.resource.data.media.releaseYear is int
+            && request.resource.data.media.releaseYear >= 1880 && request.resource.data.media.releaseYear <= 2200))
+        && validLibraryState(request.resource.data.library)
+        && validVisibility(request.resource.data.visibility);
     }
 
     match /users/{uid}/bookmarks/{bookmarkId} {
@@ -277,11 +305,25 @@ service cloud.firestore {
           : validClientBookmarkCreate(request.resource.data, uid));
       allow update: if owns(uid)
         && (isBookmarkV2(resource.data)
-          ? (validBookmarkV2(request.resource.data, uid)
-            && validClientBookmarkV2Update())
+          ? validClientBookmarkV2Update()
           : (validBookmark(request.resource.data, uid)
             && validClientBookmarkUpdate()));
       allow delete: if owns(uid);
+    }
+
+    match /users/{uid}/bookmarkCollections/{collectionId} {
+      function validCollection(data) {
+        return data.keys().hasOnly(['user_id', 'name', 'created_at', 'updated_at'])
+          && data.keys().hasAll(['user_id', 'name', 'created_at', 'updated_at'])
+          && data.user_id == uid
+          && data.name is string && data.name.size() > 0 && data.name.size() <= 40
+          && data.created_at is string && data.created_at.size() <= 40
+          && data.updated_at is string && data.updated_at.size() <= 40;
+      }
+      allow read, delete: if owns(uid);
+      allow create: if owns(uid) && validCollection(request.resource.data);
+      allow update: if owns(uid) && validCollection(request.resource.data)
+        && request.resource.data.created_at == resource.data.created_at;
     }
 
     match /users/{uid}/schedules/{scheduleId} {
@@ -350,15 +392,26 @@ service cloud.firestore {
       allow delete: if owns(uid);
     }
 
+    function validDigest(data) {
+      return data == null || (data is map
+        && data.keys().hasOnly(['enabled', 'hour', 'time_zone', 'push', 'email'])
+        && data.keys().hasAll(['enabled', 'hour', 'time_zone', 'push', 'email'])
+        && data.enabled is bool && data.push is bool && data.email is bool
+        && data.hour is int && data.hour >= 0 && data.hour <= 23
+        && data.time_zone is string && data.time_zone.size() > 0 && data.time_zone.size() <= 64);
+    }
+
     match /users/{uid}/profile/private {
       allow read: if owns(uid);
       allow create, update: if owns(uid)
         && request.resource.data.keys().hasOnly([
-          'fcm_token', 'push_enabled', 'email_reminders_enabled',
+          'fcm_token', 'mobile_fcm_token', 'push_enabled', 'email_reminders_enabled',
           'favorite_genres', 'preferred_providers', 'onboarding_completed_at',
-          'onboarding_added_ids', 'updated_at'
+          'onboarding_added_ids', 'updated_at', 'digest'
         ])
+        && (!('digest' in request.resource.data) || validDigest(request.resource.data.digest))
         && validOptionalString(request.resource.data, 'fcm_token', 4096)
+        && validOptionalString(request.resource.data, 'mobile_fcm_token', 4096)
         && validOptionalString(request.resource.data, 'onboarding_completed_at', 40)
         && validOptionalString(request.resource.data, 'updated_at', 40)
         && (!('push_enabled' in request.resource.data)
@@ -490,7 +543,7 @@ service cloud.firestore {
     // them but browser clients cannot forge pipeline or activity output.
     match /users/{uid}/{collectionName}/{documentId} {
       allow read: if owns(uid)
-        && collectionName in ['captures', 'activity', 'resurfaceEvents', 'clusters'];
+        && collectionName in ['captures', 'activity', 'resurfaceEvents', 'clusters', 'socialLinks'];
       allow write: if false;
     }
 

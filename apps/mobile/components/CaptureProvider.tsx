@@ -1,0 +1,111 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { AppState } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { uuid } from "expo-modules-core";
+import { doc, onSnapshot } from "firebase/firestore";
+import {
+  CaptureBookmarkResponseSchema, extractSharedUrl, type CaptureBookmarkRequest, type CaptureRecordStatus,
+} from "@watchmarks/shared/capture";
+import ShareInbox from "../modules/share-inbox";
+import { CaptureInbox, type InboxEntry } from "../lib/captureInbox";
+import { auth, db } from "../lib/firebase";
+import { captureBookmark } from "../lib/functions";
+
+export interface TrackedCapture { id: string; label: string; status: CaptureRecordStatus; bookmarkId: string | null }
+
+interface Captures {
+  waiting: InboxEntry[];
+  recent: TrackedCapture[];
+  save: (input: string, collectionId?: string) => Promise<void>;
+  resend: (request: CaptureBookmarkRequest) => Promise<void>;
+  retryNow: () => void;
+  dismiss: (id: string) => void;
+}
+const CaptureContext = createContext<Captures | null>(null);
+
+export function CaptureProvider({ uid, children }: { uid: string; children: ReactNode }) {
+  const [waiting, setWaiting] = useState<InboxEntry[]>([]);
+  const [recent, setRecent] = useState<TrackedCapture[]>([]);
+  const watchers = useRef(new Map<string, () => void>());
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  const track = useCallback((id: string, label: string) => {
+    setRecent((items) => [{ id, label, status: "processing" as const, bookmarkId: null }, ...items.filter((item) => item.id !== id)].slice(0, 20));
+    watchers.current.get(id)?.();
+    watchers.current.set(id, onSnapshot(doc(db, "users", uid, "captures", id), (snapshot) => {
+      const parsed = CaptureBookmarkResponseSchema.safeParse(snapshot.data()?.response);
+      const status = snapshot.data()?.status === "failed" ? "failed" : parsed.success ? parsed.data.status : "processing";
+      if (status === "processing") return;
+      setRecent((items) => items.map((item) => item.id === id
+        ? { ...item, status, bookmarkId: parsed.success && "bookmarkId" in parsed.data ? parsed.data.bookmarkId : null } : item));
+      watchers.current.get(id)?.();
+      watchers.current.delete(id);
+    }, () => { watchers.current.delete(id); }));
+  }, [uid]);
+
+  const inbox = useMemo(() => new CaptureInbox({
+    storage: AsyncStorage, source: ShareInbox, currentUid: () => auth.currentUser?.uid ?? null, now: Date.now, send: captureBookmark,
+    onEntries: (owner, entries) => { if (owner === uid) setWaiting(entries); },
+    onAccepted: (owner, entry) => { if (owner === uid) track(entry.id, entry.label); },
+  }), [uid, track]);
+
+  const run = useCallback(async (force = false) => {
+    clearTimeout(timer.current);
+    try {
+      await inbox.collect();
+      await inbox.flush(force);
+      const next = await inbox.nextAttemptAt();
+      clearTimeout(timer.current);
+      if (next !== null) timer.current = setTimeout(() => void run(), Math.max(1_000, next - Date.now()));
+    } catch {
+      // The device storage is unavailable. Shares stay with Android and are tried again.
+      timer.current = setTimeout(() => void run(), 30_000);
+    }
+  }, [inbox]);
+
+  useEffect(() => {
+    const active = watchers.current;
+    void run();
+    const share = ShareInbox?.addListener("onShare", () => void run());
+    // Opening the app is a good moment to try everything again.
+    const state = AppState.addEventListener("change", (next) => { if (next === "active") void run(true); });
+    return () => {
+      share?.remove();
+      state.remove();
+      clearTimeout(timer.current);
+      for (const stop of active.values()) stop();
+      active.clear();
+    };
+  }, [run]);
+
+  const value = useMemo<Captures>(() => {
+    const add = async (request: CaptureBookmarkRequest) => { await inbox.add(request); void run(); };
+    return {
+      waiting, recent,
+      save: async (input, collectionId) => {
+        const text = input.trim();
+        const url = extractSharedUrl(null, text) ?? undefined;
+        const title = text.replace(/https?:\/\/\S+/g, "").trim().slice(0, 300);
+        if (!url && !title) throw new Error("Paste a link or type a title.");
+        await add({
+          requestId: uuid.v4(), surface: "manual", clientCapturedAt: new Date().toISOString(), ...(url ? { url } : { sharedText: text.slice(0, 10_000) }),
+          ...(title ? { titleOverride: title } : {}), ...(collectionId ? { collectionIds: [collectionId] } : {}),
+        });
+      },
+      resend: add,
+      retryNow: () => void run(true),
+      dismiss: (id) => {
+        void inbox.dismiss(id);
+        setRecent((items) => items.filter((item) => item.id !== id));
+      },
+    };
+  }, [waiting, recent, inbox, run]);
+
+  return <CaptureContext.Provider value={value}>{children}</CaptureContext.Provider>;
+}
+
+export function useCaptures(): Captures {
+  const captures = useContext(CaptureContext);
+  if (!captures) throw new Error("CaptureProvider is missing");
+  return captures;
+}
