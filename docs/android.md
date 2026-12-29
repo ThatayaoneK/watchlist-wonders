@@ -30,7 +30,7 @@ npx eas-cli build --platform android --profile preview
 
 EAS prints a link and a QR code for the APK.
 
-**With GitHub Actions.** The Android workflow builds `watchmarks-apk` when the `VITE_FIREBASE_*` repository secrets are set. It is signed with the public Android debug key, so use it only for testing. Android refuses to update an app with one signed differently: uninstall this one before installing an EAS build.
+**With GitHub Actions.** The Android workflow builds `watchmarks-test.apk`, a plain file under Artifacts, when the `VITE_FIREBASE_*` repository secrets are set. It is signed with the public Android debug key, so use it only for testing. Android refuses to update an app with one signed differently: uninstall this one before installing an EAS build.
 
 ## Turn on Google sign-in
 
