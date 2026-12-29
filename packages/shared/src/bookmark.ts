@@ -27,6 +27,11 @@ export const ResolutionStatusSchema = z.enum([
 export const LibraryStateSchema = z.enum(["saved", "watching", "watched", "dropped"]);
 export const QueueStateSchema = z.enum(["queued", "up_next", "in_progress", "completed"]);
 
+export const SourceKindSchema = z.enum([
+  "title_page", "trailer", "review", "clip", "video", "social_post", "article", "website",
+]);
+export type SourceKind = z.infer<typeof SourceKindSchema>;
+
 const NullableUrlSchema = z.string().url().max(2048).nullable();
 const NullableTimestampSchema = TimestampSchema.nullable();
 
@@ -40,6 +45,16 @@ export const BookmarkV2Schema = z.object({
     rawTitle: z.string().max(500).nullable(),
     capturedAt: TimestampSchema,
     captureId: z.string().max(128).nullable(),
+    // What the shared post, video or page itself is, kept apart from the title it is about.
+    kind: SourceKindSchema.optional(),
+    surface: z.string().max(40).optional(),
+    externalId: z.string().max(200).nullable().optional(),
+    title: z.string().max(500).nullable().optional(),
+    author: z.string().max(200).nullable().optional(),
+    description: z.string().max(5000).nullable().optional(),
+    thumbnailUrl: NullableUrlSchema.optional(),
+    durationSeconds: z.number().int().nonnegative().nullable().optional(),
+    publishedAt: z.string().max(40).nullable().optional(),
   }).strict(),
   media: z.object({
     type: MediaTypeSchema,
@@ -48,6 +63,13 @@ export const BookmarkV2Schema = z.object({
     backdropUrl: NullableUrlSchema,
     releaseYear: z.number().int().min(1880).max(2200).nullable(),
     runtimeMinutes: z.number().int().positive().max(10000).nullable(),
+    originalTitle: z.string().max(300).nullable().optional(),
+    description: z.string().max(5000).nullable().optional(),
+    genres: z.array(z.string().max(60)).max(20).optional(),
+    imdbId: z.string().max(20).nullable().optional(),
+    seasonNumber: z.number().int().nonnegative().nullable().optional(),
+    episodeNumber: z.number().int().nonnegative().nullable().optional(),
+    episodeTitle: z.string().max(300).nullable().optional(),
   }).strict(),
   resolution: z.object({
     status: ResolutionStatusSchema,
@@ -76,6 +98,7 @@ export const BookmarkV2Schema = z.object({
     totalEpisodes: z.number().int().positive().nullable().optional(),
     trailerUrl: NullableUrlSchema.optional(),
     watchedWith: z.string().max(200).nullable().optional(),
+    collectionIds: z.array(z.string().max(128)).max(20).optional(),
   }).strict(),
   visibility: z.object({
     isPublic: z.boolean(),

@@ -26,6 +26,11 @@
       "import": "./dist/esm/deep-links.js",
       "require": "./dist/cjs/deep-links.js"
     },
+    "./urls": {
+      "types": "./dist/types/urls.d.ts",
+      "import": "./dist/esm/urls.js",
+      "require": "./dist/cjs/urls.js"
+    },
     "./bookmark": {
       "types": "./dist/types/bookmark.d.ts",
       "import": "./dist/esm/bookmark.js",

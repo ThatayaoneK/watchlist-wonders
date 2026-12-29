@@ -1,174 +1,98 @@
-import { createHash, randomUUID } from "node:crypto";
-import { CAPTURE_LEASE_MS, claimDecision } from "./jobLease";
-import { getFirestore, Timestamp } from "firebase-admin/firestore";
+import { randomUUID } from "node:crypto";
+import { FieldValue, getFirestore, Timestamp, type DocumentReference } from "firebase-admin/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { onDocumentCreated } from "firebase-functions/v2/firestore";
 import {
-  BookmarkV2Schema,
   CaptureBookmarkRequestSchema,
-  CaptureBookmarkResponseSchema,
-  CaptureMatchCandidateSchema,
-  type CaptureBookmarkRequest,
+  sourceKeyForUrl,
   type CaptureBookmarkResponse,
 } from "@watchmarks/shared";
 import { incrementMetric } from "../admin/metrics";
-import { extractCapture } from "../enrichment/extract";
-import { tmdbApiKey, youtubeApiKey, type EnrichResponse } from "../enrich";
-import { resolveMedia } from "../resolution/resolveMedia";
-import { captureBookmarkId, findExistingBookmark } from "./deduplicate";
+import { runExtraction, tmdbApiKey, toMatchCandidate, youtubeApiKey } from "../enrich";
+import type { Extraction, ExtractionInput } from "../extraction";
+import { buildBookmark, candidateKey, matchedKey, parseCandidates, unionCollections } from "./bookmarkFields";
+import { captureBookmarkId, findExistingBookmark, identityRef, readIdentityOwner } from "./deduplicate";
+import { enqueueCapture, type CaptureJob } from "./enqueue";
+import { CAPTURE_LEASE_MS, claimDecision } from "./jobLease";
 import { normalizeCaptureRequest } from "./normalizeCapture";
+import { confirmSocialCapture } from "../social/replies";
+import { socialSecrets } from "../social/config";
 
-type CaptureJob = {
-  schemaVersion: 2;
-  uid: string;
-  captureId: string;
-  request: CaptureBookmarkRequest;
-  state: "queued" | "processing" | "complete";
-};
+/** After this many tries, a capture is saved unmatched instead of waiting for the title database. */
+const ATTEMPTS_WAITING_FOR_TMDB = 3;
 
-function safeUrl(value: unknown): string | null {
-  if (typeof value !== "string") return null;
-  try {
-    const parsed = new URL(value);
-    return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.toString() : null;
-  } catch {
-    return null;
-  }
-}
+export type Extract = (input: ExtractionInput) => Promise<Extraction>;
 
-function platform(value: unknown) {
-  const supported = new Set(["youtube", "imdb", "netflix", "instagram", "facebook", "x", "letterboxd", "tiktok", "reddit", "rottentomatoes"]);
-  return typeof value === "string" && supported.has(value) ? value : "generic";
-}
 
-function mediaType(result: EnrichResponse) {
-  if (result.contentType === "episode") return "episode";
-  if (result.contentType === "series" || result.mediaType === "tv") return "series";
-  if (result.contentType === "video") return "video";
-  return "movie";
-}
-
-function boundedCandidates(result: EnrichResponse) {
-  return (result.matchCandidates ?? [])
-    .map((candidate) => CaptureMatchCandidateSchema.safeParse(candidate))
-    .filter((parsed) => parsed.success)
-    .map((parsed) => parsed.data)
-    .slice(0, 20);
-}
-
-function buildBookmark(input: {
-  uid: string;
-  captureId: string;
-  request: ReturnType<typeof normalizeCaptureRequest>;
-  result: EnrichResponse;
-}) {
-  const { uid, captureId, request, result } = input;
-  const now = Timestamp.now();
-  const matched = result.resolutionStatus === "matched" && Boolean(result.tmdbId);
-  const candidates = boundedCandidates(result);
-  const title = (result.title?.trim() || request.sharedTitle || request.url || "Saved item").slice(0, 300);
-  const canonicalUrl = matched && result.tmdbId
-    ? `https://www.themoviedb.org/${result.mediaType === "tv" ? "tv" : "movie"}/${result.tmdbId}`
-    : safeUrl(result.canonicalUrl) ?? request.url;
-  return BookmarkV2Schema.parse({
-    schemaVersion: 2,
-    ownerId: uid,
-    source: {
-      originalUrl: request.url,
-      canonicalUrl,
-      platform: platform(result.provider),
-      rawTitle: request.sharedTitle ?? result.title?.slice(0, 500) ?? null,
-      capturedAt: now,
-      captureId,
-    },
-    media: {
-      type: mediaType(result),
-      title,
-      posterUrl: safeUrl(result.posterUrl),
-      backdropUrl: safeUrl(result.backdropUrl),
-      releaseYear: result.releaseYear && result.releaseYear >= 1880 && result.releaseYear <= 2200 ? Math.trunc(result.releaseYear) : null,
-      runtimeMinutes: result.runtimeMinutes && result.runtimeMinutes <= 10000 ? Math.trunc(result.runtimeMinutes) : null,
-    },
-    resolution: {
-      status: matched ? "matched" : candidates.length ? "needs_selection" : "unresolved",
-      provider: matched ? "tmdb" : null,
-      externalId: matched && result.tmdbId ? String(result.tmdbId) : null,
-      confidence: typeof result.confidenceScore === "number" ? Math.max(0, Math.min(1, result.confidenceScore)) : null,
-      version: 2,
-      ...(candidates.length ? { candidates } : {}),
-      ...(matched ? { selectedBy: "auto" } : {}),
-    },
-    library: {
-      state: "saved", scheduledAt: null, progressPercent: 0, priority: 100, queueState: "queued",
-      tags: [], moodTags: [], notes: request.sharedText?.slice(0, 5000) ?? null,
-      rating: null, review: null, watchedAt: null, lastShownAt: null, shownCount: 0,
-    },
-    visibility: { isPublic: false, isVaulted: false, shareToken: null },
-    availability: null,
-    intelligence: {
-      autoTags: [], embeddingRef: null, fingerprint: { source: request.fingerprint }, clusterId: null,
-      importanceScore: null, pendingClusterAssignment: true, pipelineVersion: 0, lastViewedAt: null, viewCount: 0,
-    },
-    createdAt: now,
-    updatedAt: now,
-  });
-}
-
-async function finishCapture(job: CaptureJob): Promise<CaptureBookmarkResponse> {
+export async function finishCapture(job: CaptureJob, extract: Extract = runExtraction): Promise<CaptureBookmarkResponse> {
   const db = getFirestore();
-  const normalized = normalizeCaptureRequest(job.request);
-  let extraction: EnrichResponse;
-  try {
-    extraction = resolveMedia(await extractCapture(normalized.url
-      ? { url: normalized.url }
-      : { title: normalized.sharedTitle ?? normalized.sharedText ?? undefined }));
-  } catch {
-    extraction = { provider: "generic", resolutionStatus: "unresolved", requiresUserSelection: true };
-  }
-
-  const bookmarkId = captureBookmarkId({
-    url: normalized.dedupeUrl,
-    title: normalized.sharedTitle ?? normalized.sharedText,
-    tmdbId: extraction.tmdbId,
-    mediaType: extraction.mediaType,
+  const { uid, captureId } = job;
+  const capture = normalizeCaptureRequest(job.request);
+  const extraction = await extract({
+    url: capture.url,
+    text: capture.sharedText,
+    title: capture.typedTitle === capture.sharedTitle ? null : capture.sharedTitle,
+    typedTitle: capture.typedTitle,
   });
-  const bookmarkRef = db.collection("users").doc(job.uid).collection("bookmarks").doc(bookmarkId);
-  const existingResponse = async (bookmarkId: string): Promise<CaptureBookmarkResponse> => {
-    const value = (await db.doc(`users/${job.uid}/bookmarks/${bookmarkId}`).get()).data();
-    if (value?.source?.captureId !== job.captureId) return { status: "duplicate", bookmarkId, captureId: job.captureId };
-    if (value.resolution?.status === "matched") return { status: "saved", bookmarkId, captureId: job.captureId };
-    const candidates = (value.resolution?.candidates ?? []).flatMap((candidate: unknown) => {
-      const result = CaptureMatchCandidateSchema.safeParse(candidate);
-      return result.success ? [result.data] : [];
-    }).slice(0, 20);
-    if (candidates.length) return { status: "needs_selection", bookmarkId, captureId: job.captureId, candidates };
-    return { status: "unresolved", bookmarkId, captureId: job.captureId,
-      draft: { url: normalized.url, title: normalized.sharedTitle, text: normalized.sharedText } };
-  };
-  const existing = await findExistingBookmark(job.uid, normalized.url, extraction.tmdbId, extraction.mediaType);
-  if (existing) return existingResponse(existing);
-  if ((await bookmarkRef.get()).exists) return existingResponse(bookmarkId);
-  try {
-    await bookmarkRef.create(buildBookmark({ uid: job.uid, captureId: job.captureId, request: normalized, result: extraction }));
-  } catch (error) {
-    const code = (error as { code?: string | number }).code;
-    if (code === 6 || code === "already-exists" || (error instanceof Error && /already exists/i.test(error.message))) {
-      return existingResponse(bookmarkId);
-    }
-    throw error;
-  }
+  if (extraction.incomplete && (job.attempts ?? 1) < ATTEMPTS_WAITING_FOR_TMDB) throw new Error("Title database unavailable");
 
-  const candidates = boundedCandidates(extraction);
-  if (extraction.resolutionStatus === "matched" && extraction.tmdbId) {
-    return { status: "saved", bookmarkId, captureId: job.captureId };
-  }
-  if (candidates.length) return { status: "needs_selection", bookmarkId, captureId: job.captureId, candidates };
-  return {
-    status: "unresolved",
-    bookmarkId,
-    captureId: job.captureId,
-    draft: { url: normalized.url, title: normalized.sharedTitle, text: normalized.sharedText },
-  };
+  const match = extraction.status === "matched" ? toMatchCandidate(extraction.candidates[0]) : null;
+  const titleKey = match ? candidateKey(match) : null;
+  const resolvedKey = extraction.source.url ? sourceKeyForUrl(extraction.source.url) : null;
+  const linkKeys = [...new Set([capture.dedupeUrl, resolvedKey])].filter((key): key is string => key !== null);
+  const keys = [
+    ...linkKeys.map((key) => `url:${key}`),
+    ...(titleKey ? [titleKey] : []),
+    ...(!linkKeys.length ? [`text:${capture.fingerprint}`] : []),
+  ];
+  const bookmarkId = captureBookmarkId({ url: resolvedKey ?? capture.dedupeUrl, title: capture.fingerprint, titleKey });
+  const older = await findExistingBookmark(uid, [capture.url, ...linkKeys].filter((url): url is string => url !== null),
+    match?.contentType === "episode" ? undefined : match?.tmdbId, match?.mediaType);
+  const bookmarks = db.collection(`users/${uid}/bookmarks`);
+
+  return db.runTransaction(async (tx): Promise<CaptureBookmarkResponse> => {
+    let newId = bookmarkId;
+    let ownerId = await readIdentityOwner(tx, db, uid, keys);
+    if (!ownerId) {
+      if (older && (await tx.get(bookmarks.doc(older))).exists) ownerId = older;
+      else {
+        const current = (await tx.get(bookmarks.doc(newId))).data();
+        // The item with this id may have been corrected to another title since.
+        if (current && titleKey && current.schemaVersion === 2 && matchedKey(current) !== titleKey) newId = `capture_${captureId}`;
+        else if (current) ownerId = newId;
+      }
+    }
+    const now = Timestamp.now();
+    if (ownerId) {
+      const owner = await tx.get(bookmarks.doc(ownerId));
+      const value = owner.data() ?? {};
+      for (const key of keys) tx.set(identityRef(db, uid, key), { bookmarkId: ownerId, updatedAt: now });
+      if (value.source?.captureId === captureId) return responseFor(value, ownerId, captureId, capture);
+      if (capture.collectionIds?.length) {
+        const isV2 = value.schemaVersion === 2;
+        tx.update(owner.ref, isV2
+          ? { "library.collectionIds": unionCollections(value.library?.collectionIds, capture.collectionIds), updatedAt: now }
+          : { collection_ids: unionCollections(value.collection_ids, capture.collectionIds), updated_at: now.toDate().toISOString() });
+      }
+      return { status: "duplicate", bookmarkId: ownerId, captureId };
+    }
+    const bookmark = buildBookmark({ uid, captureId, surface: job.request.surface, capture, extraction, now });
+    tx.create(bookmarks.doc(newId), bookmark);
+    for (const key of keys) tx.set(identityRef(db, uid, key), { bookmarkId: newId, updatedAt: now });
+    return responseFor(bookmark, newId, captureId, capture);
+  });
+}
+
+function responseFor(
+  bookmark: { resolution?: { status?: string; candidates?: unknown } },
+  bookmarkId: string,
+  captureId: string,
+  capture: ReturnType<typeof normalizeCaptureRequest>,
+): CaptureBookmarkResponse {
+  if (bookmark.resolution?.status === "matched") return { status: "saved", bookmarkId, captureId };
+  const candidates = parseCandidates(bookmark.resolution?.candidates);
+  if (candidates.length) return { status: "needs_selection", bookmarkId, captureId, candidates };
+  return { status: "unresolved", bookmarkId, captureId, draft: { url: capture.url, title: capture.sharedTitle, text: capture.sharedText } };
 }
 
 export const captureBookmark = onCall<unknown, Promise<CaptureBookmarkResponse>>(
@@ -177,96 +101,67 @@ export const captureBookmark = onCall<unknown, Promise<CaptureBookmarkResponse>>
     if (!request.auth) throw new HttpsError("unauthenticated", "Authentication required.");
     const parsed = CaptureBookmarkRequestSchema.safeParse(request.data);
     if (!parsed.success) throw new HttpsError("invalid-argument", "Invalid capture request.");
-    const uid = request.auth.uid;
-    if (parsed.data.expectedOwnerId && parsed.data.expectedOwnerId !== uid) {
+    if (parsed.data.expectedOwnerId && parsed.data.expectedOwnerId !== request.auth.uid) {
       throw new HttpsError("permission-denied", "Account changed during capture. Please retry.");
     }
-    const captureId = parsed.data.requestId;
-    const db = getFirestore();
-    const captureRef = db.collection("users").doc(uid).collection("captures").doc(captureId);
-    const jobId = createHash("sha256").update(`${uid}:${captureId}`).digest("hex");
-    const jobRef = db.collection("captureJobs").doc(jobId);
-    const response = await db.runTransaction(async (transaction) => {
-      const existing = await transaction.get(captureRef);
-      if (existing.exists) {
-        if (existing.get("status") === "failed") throw new HttpsError("unavailable", "Capture failed after retries. Please submit it again.");
-        const stored = CaptureBookmarkResponseSchema.safeParse(existing.get("response"));
-        if (stored.success) return stored.data;
-      }
-      const processing: CaptureBookmarkResponse = { status: "processing", captureId };
-      const now = Timestamp.now();
-      const quotaRef = db.doc(`captureQuotas/${uid}`);
-      const quota = await transaction.get(quotaRef);
-      const windowStart = Math.floor(now.toMillis() / 3_600_000);
-      const count = quota.get("windowStart") === windowStart ? Number(quota.get("count") ?? 0) : 0;
-      if (count >= 120) throw new HttpsError("resource-exhausted", "Capture limit reached. Please try again next hour.");
-      transaction.set(quotaRef, { windowStart, count: count + 1 });
-      transaction.set(captureRef, {
-        schemaVersion: 2, ownerId: uid, requestId: captureId, surface: parsed.data.surface,
-        status: "processing", response: processing, raw: parsed.data, createdAt: now, updatedAt: now,
-      });
-      transaction.set(jobRef, {
-        schemaVersion: 2, uid, captureId, request: parsed.data, state: "queued", createdAt: now, updatedAt: now,
-      });
-      return processing;
-    });
-    void Promise.all([
-      incrementMetric("capture.v2.ack").catch(() => undefined),
-      incrementMetric(`capture.v2.surface.${parsed.data.surface}`).catch(() => undefined),
-    ]);
-    return response;
+    return enqueueCapture(request.auth.uid, parsed.data);
   },
 );
+
+/** Claims a job, runs it once and records the outcome. Safe to call again for the same job. */
+export async function runCaptureJob(jobRef: DocumentReference, extract?: Extract): Promise<CaptureBookmarkResponse | null> {
+  const db = getFirestore();
+  const attemptId = randomUUID();
+  const job = await db.runTransaction(async (transaction) => {
+    const current = await transaction.get(jobRef);
+    if (!current.exists) return null;
+    const data = current.data() as CaptureJob;
+    const captureRef = db.doc(`users/${data.uid}/captures/${data.captureId}`);
+    const decision = claimDecision(data, Date.now());
+    if (decision === "finished") return null;
+    // Reject active duplicate deliveries so at least one event retries after
+    // the lease expires if the original process terminates without cleanup.
+    if (decision === "busy") throw new Error("Capture lease is still active");
+    const now = Timestamp.now();
+    if (decision === "failed") {
+      transaction.update(jobRef, { state: "failed", updatedAt: now });
+      transaction.update(captureRef, { status: "failed", updatedAt: now });
+      return null;
+    }
+    transaction.update(jobRef, {
+      state: "processing", attemptId, attempts: FieldValue.increment(1),
+      leaseExpiresAt: Timestamp.fromMillis(Date.now() + CAPTURE_LEASE_MS), updatedAt: now,
+    });
+    return { ...data, attempts: (data.attempts ?? 0) + 1 };
+  });
+  if (!job) return null;
+  const captureRef = db.doc(`users/${job.uid}/captures/${job.captureId}`);
+  try {
+    const response = await finishCapture(job, extract);
+    await db.runTransaction(async (transaction) => {
+      const current = await transaction.get(jobRef);
+      if (current.get("attemptId") !== attemptId) throw new Error("Capture lease was replaced");
+      transaction.update(captureRef, { status: response.status, response, updatedAt: Timestamp.now() });
+      transaction.update(jobRef, { state: "complete", response, updatedAt: Timestamp.now() });
+    });
+    await incrementMetric(`capture.v2.status.${response.status}`).catch(() => undefined);
+    if (job.origin) await confirmSocialCapture(job, response).catch(() => undefined);
+    return response;
+  } catch (error) {
+    await db.runTransaction(async (transaction) => {
+      const current = await transaction.get(jobRef);
+      if (current.get("attemptId") !== attemptId) return;
+      transaction.update(jobRef, {
+        state: "queued", lastError: error instanceof Error ? error.name : "CaptureWorkerError", updatedAt: Timestamp.now(),
+      });
+    });
+    throw error;
+  }
+}
 
 export const onCaptureJobCreated = onDocumentCreated(
-  { document: "captureJobs/{jobId}", memory: "512MiB", timeoutSeconds: 120, retry: true, secrets: [youtubeApiKey, tmdbApiKey] },
+  { document: "captureJobs/{jobId}", memory: "512MiB", timeoutSeconds: 120, retry: true, secrets: [youtubeApiKey, tmdbApiKey, ...socialSecrets] },
   async (event) => {
-    const snapshot = event.data;
-    if (!snapshot) return;
-    const job = snapshot.data() as CaptureJob;
-    const db = getFirestore();
-    const captureRef = db.collection("users").doc(job.uid).collection("captures").doc(job.captureId);
-    const attemptId = randomUUID();
-    const claimed = await db.runTransaction(async (transaction) => {
-      const current = await transaction.get(snapshot.ref);
-      if (!current.exists) return false;
-      const decision = claimDecision(current.data() ?? {}, Date.now());
-      if (decision === "finished") return false;
-      // Reject active duplicate deliveries so at least one event retries after
-      // the lease expires if the original process terminates without cleanup.
-      if (decision === "busy") throw new Error("Capture lease is still active");
-      if (decision === "failed") {
-        transaction.update(snapshot.ref, { state: "failed", updatedAt: Timestamp.now() });
-        transaction.update(captureRef, { status: "failed", updatedAt: Timestamp.now() });
-        return false;
-      }
-      transaction.update(snapshot.ref, {
-        state: "processing", attemptId, attempts: (current.get("attempts") ?? 0) + 1,
-        leaseExpiresAt: Timestamp.fromMillis(Date.now() + CAPTURE_LEASE_MS), updatedAt: Timestamp.now(),
-      });
-      return true;
-    });
-    if (!claimed) return;
-    try {
-      const response = await finishCapture(job);
-      await db.runTransaction(async (transaction) => {
-        const current = await transaction.get(snapshot.ref);
-        if (current.get("attemptId") !== attemptId) throw new Error("Capture lease was replaced");
-        transaction.update(captureRef, { status: response.status, response, updatedAt: Timestamp.now() });
-        transaction.update(snapshot.ref, { state: "complete", response, updatedAt: Timestamp.now() });
-      });
-      await incrementMetric(`capture.v2.status.${response.status}`).catch(() => undefined);
-    } catch (error) {
-      await db.runTransaction(async (transaction) => {
-        const current = await transaction.get(snapshot.ref);
-        if (current.get("attemptId") !== attemptId) return;
-        transaction.update(snapshot.ref, {
-          state: "queued", lastError: error instanceof Error ? error.name : "CaptureWorkerError",
-          updatedAt: Timestamp.now(),
-        });
-      });
-      throw error;
-    }
+    if (event.data) await runCaptureJob(event.data.ref);
   },
 );
-

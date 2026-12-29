@@ -1,0 +1,76 @@
+import { createHash } from "node:crypto";
+import { getFirestore, Timestamp } from "firebase-admin/firestore";
+import { HttpsError } from "firebase-functions/v2/https";
+import {
+  CaptureBookmarkResponseSchema,
+  type CaptureBookmarkRequest,
+  type CaptureBookmarkResponse,
+  type SocialCaptureSurface,
+} from "@watchmarks/shared";
+import { incrementMetric } from "../admin/metrics";
+
+export const HOURLY_CAPTURE_LIMIT = 120;
+
+export type CaptureJobRequest = Omit<CaptureBookmarkRequest, "surface"> & { surface: CaptureBookmarkRequest["surface"] | SocialCaptureSurface };
+
+/** Set for captures that came from a connected social account, so the worker can confirm there. */
+export interface CaptureOrigin {
+  platform: "instagram" | "facebook";
+  accountId: string;
+  senderId: string;
+  /** Present when the reply must go to a comment instead of a conversation. */
+  commentId?: string;
+}
+
+export interface CaptureJob {
+  schemaVersion: 2;
+  uid: string;
+  captureId: string;
+  request: CaptureJobRequest;
+  origin: CaptureOrigin | null;
+  state: "queued" | "processing" | "complete" | "failed";
+  attempts?: number;
+}
+
+/**
+ * The single entry point for every capture method. The request id makes it safe
+ * to send the same capture any number of times.
+ */
+export async function enqueueCapture(uid: string, request: CaptureJobRequest, origin: CaptureOrigin | null = null): Promise<CaptureBookmarkResponse> {
+  const captureId = request.requestId;
+  const db = getFirestore();
+  const captureRef = db.doc(`users/${uid}/captures/${captureId}`);
+  const quotaRef = db.doc(`captureQuotas/${uid}`);
+  const response = await db.runTransaction(async (transaction) => {
+    const [existing, quota] = await transaction.getAll(captureRef, quotaRef);
+    let run = 0;
+    if (existing.exists) {
+      if (existing.get("status") !== "failed") {
+        const stored = CaptureBookmarkResponseSchema.safeParse(existing.get("response"));
+        if (stored.success) return stored.data;
+      }
+      run = Number(existing.get("run") ?? 0) + 1;
+    }
+    const now = Timestamp.now();
+    const windowStart = Math.floor(now.toMillis() / 3_600_000);
+    const count = quota.get("windowStart") === windowStart ? Number(quota.get("count") ?? 0) : 0;
+    if (count >= HOURLY_CAPTURE_LIMIT) throw new HttpsError("resource-exhausted", "Capture limit reached. Please try again next hour.");
+    transaction.set(quotaRef, { windowStart, count: count + 1 }, { merge: true });
+    const processing: CaptureBookmarkResponse = { status: "processing", captureId };
+    transaction.set(captureRef, {
+      schemaVersion: 2, ownerId: uid, requestId: captureId, surface: request.surface, run,
+      status: "processing", response: processing, raw: request, createdAt: existing.get("createdAt") ?? now, updatedAt: now,
+    });
+    // A failed capture gets a new job document, because only a new document starts the worker.
+    const jobId = createHash("sha256").update(run ? `${uid}:${captureId}:${run}` : `${uid}:${captureId}`).digest("hex");
+    transaction.set(db.doc(`captureJobs/${jobId}`), {
+      schemaVersion: 2, uid, captureId, request, origin, state: "queued", createdAt: now, updatedAt: now,
+    });
+    return processing;
+  });
+  void Promise.all([
+    incrementMetric("capture.v2.ack").catch(() => undefined),
+    incrementMetric(`capture.v2.surface.${request.surface}`).catch(() => undefined),
+  ]);
+  return response;
+}

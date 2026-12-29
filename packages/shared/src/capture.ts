@@ -1,11 +1,40 @@
 import { z } from "zod";
+import { identifySource } from "./urls";
 
 export const CaptureBookmarkSurfaceSchema = z.enum([
   "web_paste",
   "pwa_share",
   "flutter_share",
+  "android_share",
+  "ios_share",
+  "import",
   "manual",
 ]);
+
+/** Set only by the verified Meta webhook, never accepted from a client. */
+export const SocialCaptureSurfaceSchema = z.enum([
+  "instagram_dm",
+  "instagram_comment",
+  "instagram_mention",
+  "facebook_dm",
+  "facebook_comment",
+  "facebook_mention",
+]);
+
+export const SocialPlatformSchema = z.enum(["instagram", "facebook"]);
+export type SocialPlatform = z.infer<typeof SocialPlatformSchema>;
+
+/** What the app may know about the optional Meta integration. Never holds a token. */
+export interface SocialConnectionStatus {
+  platform: SocialPlatform;
+  /** False until the operator has connected the Watchmarks account to Meta. */
+  available: boolean;
+  accountUsername: string | null;
+  linked: boolean;
+  linkedUsername: string | null;
+}
+export interface SocialStatusResponse { connections: SocialConnectionStatus[]; commands: string[] }
+export interface SocialLinkCodeResponse { code: string; message: string; chatUrl: string | null; expiresAt: string }
 
 export const CaptureRequestIdSchema = z.string().uuid();
 const CaptureHttpUrlSchema = z.string().url().max(2048).refine((value) => {
@@ -65,18 +94,53 @@ export function normalizeSharedUrl(value: string): string {
   return parsed.toString();
 }
 
+/** The key two captures share when they point at the same post, video or page. */
+export function sourceKeyForUrl(value: string): string {
+  return identifySource(normalizeSharedUrl(value)).canonicalUrl;
+}
+
+export const CollectionIdSchema = z.string().min(1).max(128).regex(/^[^/]+$/);
+export const MAX_BOOKMARK_COLLECTIONS = 20;
+
 export const CaptureBookmarkRequestSchema = z.object({
   requestId: CaptureRequestIdSchema,
   expectedOwnerId: z.string().min(1).max(128).optional(),
   url: CaptureHttpUrlSchema.optional(),
   sharedText: z.string().max(10000).optional(),
   sharedTitle: z.string().max(500).optional(),
+  /** A title the person typed. It always wins over extracted titles. */
+  titleOverride: z.string().trim().min(1).max(300).optional(),
+  collectionIds: z.array(CollectionIdSchema).max(MAX_BOOKMARK_COLLECTIONS).optional(),
   surface: CaptureBookmarkSurfaceSchema,
   clientCapturedAt: z.string().datetime(),
 }).strict().refine(
-  (value) => Boolean(value.url || value.sharedText?.trim() || value.sharedTitle?.trim()),
+  (value) => Boolean(value.url || value.sharedText?.trim() || value.sharedTitle?.trim() || value.titleOverride),
   { message: "A URL, shared text, or shared title is required." },
 );
+
+export type SharePayloadResult =
+  | { ok: true; request: CaptureBookmarkRequest }
+  | { ok: false; reason: "empty" | "unsupported" };
+
+/** Turns whatever an app put on the share sheet into a valid capture request. */
+export function buildShareRequest(input: {
+  requestId: string;
+  url?: string | null;
+  text?: string | null;
+  title?: string | null;
+  surface: CaptureBookmarkSurface;
+  capturedAt: string;
+}): SharePayloadResult {
+  const text = input.text?.trim().slice(0, 10000) || undefined;
+  const title = input.title?.trim().slice(0, 500) || undefined;
+  if (!text && !title && !input.url?.trim()) return { ok: false, reason: "empty" };
+  const url = extractSharedUrl(input.url, text) ?? extractSharedUrl(null, title) ?? undefined;
+  const parsed = CaptureBookmarkRequestSchema.safeParse({
+    requestId: input.requestId, url, sharedText: text, sharedTitle: title,
+    surface: input.surface, clientCapturedAt: input.capturedAt,
+  });
+  return parsed.success ? { ok: true, request: parsed.data } : { ok: false, reason: "unsupported" };
+}
 
 export const CaptureSurfaceSchema = z.enum([
   "web_quick_add",
@@ -101,6 +165,11 @@ export const CaptureMatchCandidateSchema = z.object({
   title: z.string().min(1).max(300),
   mediaType: z.enum(["movie", "tv"]),
   contentType: z.enum(["movie", "series", "episode"]).optional(),
+  originalTitle: z.string().max(300).optional(),
+  seasonNumber: z.number().int().nonnegative().optional(),
+  episodeNumber: z.number().int().nonnegative().optional(),
+  episodeTitle: z.string().max(300).optional(),
+  imdbId: z.string().max(20).optional(),
   releaseYear: z.number().int().optional(),
   posterUrl: z.string().url().optional(),
   backdropUrl: z.string().url().optional(),
@@ -144,6 +213,7 @@ export const CaptureBookmarkResponseSchema = z.discriminatedUnion("status", [
   }).strict(),
 ]);
 
+export type SocialCaptureSurface = z.infer<typeof SocialCaptureSurfaceSchema>;
 export type CaptureBookmarkSurface = z.infer<typeof CaptureBookmarkSurfaceSchema>;
 export type CaptureBookmarkRequest = z.infer<typeof CaptureBookmarkRequestSchema>;
 export type CaptureBookmarkResponse = z.infer<typeof CaptureBookmarkResponseSchema>;
@@ -152,6 +222,33 @@ export const ConfirmCaptureCandidateRequestSchema = z.object({
   captureId: z.string().min(1).max(128),
   candidate: CaptureMatchCandidateSchema,
 }).strict();
+
+export const TitleSearchRequestSchema = z.object({
+  query: z.string().trim().min(1).max(200),
+  year: z.number().int().min(1880).max(2200).optional(),
+}).strict();
+export interface TitleSearchResponse { candidates: CaptureMatchCandidate[] }
+
+export const SelectTitleRequestSchema = z.object({
+  bookmarkId: z.string().min(1).max(128),
+  action: z.enum(["selected", "skipped", "manual"]).default("selected"),
+  candidate: z.object({
+    tmdbId: z.number().int().positive(),
+    mediaType: z.enum(["movie", "tv"]),
+    seasonNumber: z.number().int().nonnegative().optional(),
+    episodeNumber: z.number().int().nonnegative().optional(),
+  }).optional(),
+});
+export interface SelectTitleResponse { ok: true; status: "saved" | "duplicate" | "unresolved" | "needs_selection"; bookmarkId: string }
+
+export const RetryExtractionRequestSchema = z.object({
+  bookmarkId: z.string().min(1).max(128),
+}).strict();
+export const RetryExtractionResponseSchema = z.object({
+  status: z.enum(["matched", "needs_selection", "unresolved", "confirmed"]),
+  candidates: z.array(CaptureMatchCandidateSchema).max(20),
+}).strict();
+export type RetryExtractionResponse = z.infer<typeof RetryExtractionResponseSchema>;
 export type ConfirmCaptureCandidateRequest = z.infer<typeof ConfirmCaptureCandidateRequestSchema>;
 
 export const CaptureShareRequestSchema = z.object({
