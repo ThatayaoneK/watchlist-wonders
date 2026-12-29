@@ -15,6 +15,8 @@ export interface InboxEntry {
   attempts: number;
   nextAttemptAt: number;
   message?: string;
+  /** Why the server refused it. Missing on refusals stored by versions that also gave up when saving was not live. */
+  refusal?: string;
 }
 
 export interface InboxDeps {
@@ -27,8 +29,11 @@ export interface InboxDeps {
   onAccepted(uid: string, entry: InboxEntry, response: CaptureBookmarkResponse): void;
 }
 
-/** The server understood these and will refuse them again; anything else is worth another try. */
-const FINAL_CODES = ["invalid-argument", "failed-precondition", "not-found", "out-of-range", "already-exists"];
+/**
+ * The only answer `captureBookmark` gives that sending again cannot change. "not-found" is not one: it means
+ * the function itself is not live, so the capture has to wait for it.
+ */
+const FINAL_CODE = "invalid-argument";
 const RETRY_DELAYS = [3_000, 10_000, 30_000, 60_000, 300_000];
 
 const codeOf = (error: unknown): string => String((error as { code?: unknown } | null)?.code ?? "").replace("functions/", "");
@@ -109,14 +114,16 @@ export class CaptureInbox {
         this.deps.onAccepted(uid, entry, response);
       } catch (error) {
         const code = codeOf(error);
-        const final = FINAL_CODES.includes(code);
+        const final = code === FINAL_CODE;
         await this.change(uid, (entries) => entries.map((item) => item.id !== entry.id ? item : {
           ...item,
           attempts: item.attempts + 1,
           state: final ? "rejected" : "waiting",
           nextAttemptAt: this.deps.now() + (code === "resource-exhausted" ? 15 * 60_000 : RETRY_DELAYS[Math.min(item.attempts, RETRY_DELAYS.length - 1)]),
+          refusal: final ? code : undefined,
           message: final ? "Watchmarks could not accept this one."
             : code === "resource-exhausted" ? "You saved a lot this hour. This one will be sent later."
+            : code === "not-found" ? "Saving isn't switched on yet. This will be sent once it is."
             : "Waiting for a connection.",
         }));
         // Without a connection the rest would fail the same way.
@@ -143,7 +150,9 @@ export class CaptureInbox {
   private async read(uid: string): Promise<InboxEntry[]> {
     try {
       const stored: unknown = JSON.parse((await this.deps.storage.getItem(storageKey(uid))) ?? "[]");
-      return Array.isArray(stored) ? stored as InboxEntry[] : [];
+      if (!Array.isArray(stored)) return [];
+      return (stored as InboxEntry[]).map((entry) => entry.state === "rejected" && entry.request && !entry.refusal
+        ? { ...entry, state: "waiting", nextAttemptAt: 0 } : entry);
     } catch {
       return [];
     }
