@@ -59,7 +59,10 @@ function explain() {
   attempt("focus", () => shell("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'").trim());
   attempt("process", () => shell(`pidof ${APP} || echo not running`).trim());
   attempt("screen", () => nodes().map((node) => node.text.trim()).filter(Boolean).slice(0, 40).join(" | "));
-  attempt("log", () => adb("logcat", "-d", "-v", "brief").split("\n").filter((line) => /ReactNative|AndroidRuntime|hermes|Expo|unknown:|DEBUG|shareinbox/i.test(line)).slice(-60).join("\n"));
+  attempt("crashes", () => adb("logcat", "-b", "crash", "-d", "-v", "brief").split("\n").slice(-120).join("\n"));
+  attempt("why it last stopped", () => shell(`dumpsys activity exit-info ${APP} | head -40`).trim());
+  attempt("starts", () => shell("logcat -d -b events,system -v brief | grep -E 'com.watchmarks.app' | head -40"));
+  attempt("log", () => adb("logcat", "-d", "-v", "brief").split("\n").filter((line) => !/^[DI]\/(AndroidRuntime|Gms)/.test(line) && /ReactNative|AndroidRuntime|hermes|Expo|unknown:|DEBUG|shareinbox/i.test(line)).slice(-60).join("\n"));
 }
 
 const results = [];
@@ -83,7 +86,9 @@ const account = await (await fetch("http://127.0.0.1:9099/identitytoolkit.google
 })).json();
 uid = account.localId;
 assert.ok(uid, "The test account was not created");
-adb("logcat", "-c");
+adb("logcat", "-b", "all", "-c");
+// A slow test machine must not cover the app with "isn't responding" dialogs of other apps.
+shell("settings put global hide_error_dialogs 1");
 const at = (path) => `https://watchmarks.invalid/${path}`;
 
 await step("Android offers Watchmarks for shared text", () => {
@@ -91,7 +96,7 @@ await step("Android offers Watchmarks for shared text", () => {
 });
 await step("A share that starts the app while signed out is kept", async () => {
   shell(`am force-stop ${APP}`);
-  share({ text: at("signed-out"), subject: "Arrival (2016) trailer" });
+  console.log(share({ text: at("signed-out"), subject: "Arrival (2016) trailer" }).trim());
   await see("Sign in to finish saving the item you shared", 90);
 });
 // Every later step needs the app on screen, so there is nothing to learn from running them.
