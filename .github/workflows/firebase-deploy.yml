@@ -1,0 +1,37 @@
+name: Firebase deploy
+
+# Runs only when someone with write access adds a label to a pull request:
+#   deploy-check  reads the live project and changes nothing
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: firebase-deploy
+  cancel-in-progress: false
+
+env:
+  PROJECT: watch-wonders
+
+jobs:
+  check:
+    name: Check the live project
+    if: github.event.label.name == 'deploy-check' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Sign in with the deploy account
+        env:
+          KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_WATCH_WONDERS }}
+        run: |
+          umask 077
+          printf '%s' "$KEY" > "$RUNNER_TEMP/key.json"
+          gcloud auth activate-service-account --key-file="$RUNNER_TEMP/key.json" --quiet
+          rm "$RUNNER_TEMP/key.json"
+      - run: bash scripts/check-live-firebase.sh "$PROJECT"
