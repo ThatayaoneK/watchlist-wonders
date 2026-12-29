@@ -19,6 +19,7 @@ export { enrich } from "./enrich.js";
 export { captureShare } from "./captureShare.js";
 export { captureBookmark, onCaptureJobCreated } from "./capture/captureBookmark.js";
 export { confirmCandidate } from "./capture/confirmCandidate.js";
+export { onCollectionDeleted } from "./library/collections.js";
 export { retryExtraction, searchTitles } from "./capture/resolveTitle.js";
 export { selectResolutionCandidate } from "./resolution/events.js";
 export { tmdbProxy } from "./tmdb.js";
@@ -27,6 +28,11 @@ export { setBookmarkSharing, listPublicBookmarks } from "./sharing.js";
 export { onBookmarkDeleted } from "./bookmarkDeletion.js";
 export { reportClientError } from "./clientErrors.js";
 export { migrateBookmarksV2 } from "./migration/bookmarkV2.js";
+export {
+  getSocialStatus, createSocialLinkCode, disconnectSocialAccount, metaWebhook, onSocialEvent,
+  startSocialConnection, socialOAuthCallback, refreshSocialTokens,
+} from "./social/index.js";
+export { sendDailyDigest } from "./digest.js";
 export { sendReminders } from "./reminders.js";
 export { searchBookmarks } from "./retrieval/searchBookmarks";
 export {

@@ -10,6 +10,8 @@ import {
 import { incrementMetric } from "../admin/metrics";
 
 export const HOURLY_CAPTURE_LIMIT = 120;
+/** Importing a file the person exported is one deliberate action, so it gets its own allowance. */
+export const HOURLY_IMPORT_LIMIT = 2000;
 
 export type CaptureJobRequest = Omit<CaptureBookmarkRequest, "surface"> & { surface: CaptureBookmarkRequest["surface"] | SocialCaptureSurface };
 
@@ -36,7 +38,9 @@ export interface CaptureJob {
  * The single entry point for every capture method. The request id makes it safe
  * to send the same capture any number of times.
  */
-export async function enqueueCapture(uid: string, request: CaptureJobRequest, origin: CaptureOrigin | null = null): Promise<CaptureBookmarkResponse> {
+export async function enqueueCapture(uid: string, input: CaptureJobRequest, origin: CaptureOrigin | null = null): Promise<CaptureBookmarkResponse> {
+  // Firestore rejects undefined values.
+  const request = Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined)) as CaptureJobRequest;
   const captureId = request.requestId;
   const db = getFirestore();
   const captureRef = db.doc(`users/${uid}/captures/${captureId}`);
@@ -53,9 +57,11 @@ export async function enqueueCapture(uid: string, request: CaptureJobRequest, or
     }
     const now = Timestamp.now();
     const windowStart = Math.floor(now.toMillis() / 3_600_000);
-    const count = quota.get("windowStart") === windowStart ? Number(quota.get("count") ?? 0) : 0;
-    if (count >= HOURLY_CAPTURE_LIMIT) throw new HttpsError("resource-exhausted", "Capture limit reached. Please try again next hour.");
-    transaction.set(quotaRef, { windowStart, count: count + 1 }, { merge: true });
+    const [windowField, countField, limit] = request.surface === "import"
+      ? ["importWindow", "imports", HOURLY_IMPORT_LIMIT] as const : ["windowStart", "count", HOURLY_CAPTURE_LIMIT] as const;
+    const count = quota.get(windowField) === windowStart ? Number(quota.get(countField) ?? 0) : 0;
+    if (count >= limit) throw new HttpsError("resource-exhausted", "Capture limit reached. Please try again next hour.");
+    transaction.set(quotaRef, { [windowField]: windowStart, [countField]: count + 1 }, { merge: true });
     const processing: CaptureBookmarkResponse = { status: "processing", captureId };
     transaction.set(captureRef, {
       schemaVersion: 2, ownerId: uid, requestId: captureId, surface: request.surface, run,

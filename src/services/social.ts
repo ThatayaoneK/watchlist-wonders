@@ -111,6 +111,7 @@ export const socialService = {
     onboarding_completed_at?: string;
     onboarding_added_ids?: string[];
     email_reminders_enabled?: boolean;
+    digest?: PrivatePreferences["digest"];
   }): Promise<void> {
     const uid = getUid();
     await setDoc(

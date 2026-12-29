@@ -2,14 +2,14 @@ import * as logger from "firebase-functions/logger";
 import type { CaptureBookmarkResponse } from "@watchmarks/shared";
 import type { CaptureJob, CaptureOrigin } from "../capture/enqueue";
 import { resolveAppUrl } from "../config";
-import { metaEnabled } from "./config";
+import { metaEnabled, type SocialConfig } from "./config";
 import { asAccount, readAccount, type GraphFetch } from "./graph";
 
 /**
  * Sends one message through the channel the person used. Comments get Meta's
  * "private reply", which is limited to one message within seven days.
  */
-export async function sendSocialReply(origin: CaptureOrigin, text: string, request?: GraphFetch): Promise<boolean> {
+export async function sendSocialReply(origin: CaptureOrigin, text: string, request?: GraphFetch, config?: SocialConfig): Promise<boolean> {
   const account = await readAccount(origin.platform);
   if (!account || account.accountId !== origin.accountId) return false;
   try {
@@ -20,7 +20,7 @@ export async function sendSocialReply(origin: CaptureOrigin, text: string, reque
         message: { text: text.slice(0, 900) },
         ...(origin.platform === "facebook" && !origin.commentId ? { messaging_type: "RESPONSE" } : {}),
       },
-    }, { request });
+    }, { request, config });
     return true;
   } catch (error) {
     // A blocked or late reply never affects the saved item.

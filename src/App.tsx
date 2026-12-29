@@ -15,6 +15,8 @@ import { FEATURES } from "@/config/features";
 
 const Index = lazy(() => import("./pages/Index"));
 const Library = lazy(() => import("./features/library"));
+const Collections = lazy(() => import("./features/library/pages/CollectionsPage"));
+const CaptureHistory = lazy(() => import("./features/capture/pages/CaptureHistoryPage"));
 const SavedSearch = lazy(() => import("./features/search"));
 const Auth = lazy(() => import("./features/auth"));
 const NewBookmark = lazy(() => import("./features/capture"));
@@ -101,6 +103,8 @@ const App = () => (
                     <Route element={<AppLayout />}>
                       {/* ── Core routes (always on) ── */}
                       <Route path="/library" element={<ErrorBoundary><Library /></ErrorBoundary>} />
+                      <Route path="/collections" element={<ErrorBoundary><Collections /></ErrorBoundary>} />
+                      <Route path="/captures" element={<ErrorBoundary><CaptureHistory /></ErrorBoundary>} />
                       <Route path="/search" element={<ErrorBoundary><SavedSearch /></ErrorBoundary>} />
                       <Route path="/dashboard" element={<Navigate to="/library" replace />} />
                       <Route path="/new" element={<ErrorBoundary><NewBookmark /></ErrorBoundary>} />

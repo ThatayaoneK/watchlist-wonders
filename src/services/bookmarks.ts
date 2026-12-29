@@ -1,7 +1,6 @@
 import {
   collection,
   doc,
-  addDoc,
   updateDoc,
   deleteDoc,
   getDocs,
@@ -22,14 +21,14 @@ import {
 import { auth, db } from '@/lib/firebase';
 import type { Bookmark } from '@/types/database';
 import { semanticSearchBookmarks, selectResolutionCandidate, skipResolutionSelection, recordBookmarkView } from '@/services/functions';
-import { buildLifecycleUpdate, deriveLifecycleState } from "@/engine/lifecycle";
+import { captureAndWait } from '@/services/captureShare';
+import { buildLifecycleUpdate } from "@/engine/lifecycle";
 import { normalizeBookmark } from '@/services/bookmarkNormalizer';
 import {
   validateBookmarkCreateVisibility,
   validateBookmarkUpdateVisibility,
 } from "@/services/bookmarkVisibility";
 import type { EnrichmentMatchCandidate } from "@/lib/enrichmentSmartFill";
-import { BookmarkV2Schema } from "@watchmarks/shared/bookmark";
 
 export interface SemanticSearchResult {
   id: string;
@@ -247,106 +246,33 @@ export const bookmarkService = {
   },
 
   /**
-   * Create a new bookmark
+   * Saves a title or link through the same capture engine as sharing, so
+   * matching and duplicate checks are identical everywhere in the app.
    */
   async createBookmark(bookmark: Partial<Bookmark> & { title: string }): Promise<Bookmark> {
-    const uid = getUid();
-    const now = new Date().toISOString();
-    const baseMetadata = clientOwnedMetadata(bookmark.metadata);
-    const initialStatus = bookmark.status || "backlog";
-    const initialQueueStatus = bookmark.queue_status ?? "queued";
-    validateBookmarkCreateVisibility({
-      is_vaulted: bookmark.is_vaulted,
-      is_public: bookmark.is_public,
+    validateBookmarkCreateVisibility({ is_vaulted: bookmark.is_vaulted, is_public: bookmark.is_public });
+    const tmdbId = Number(bookmark.metadata?.tmdb_id);
+    const isShow = bookmark.type === "series" || bookmark.type === "episode";
+    const tmdbUrl = Number.isInteger(tmdbId) && tmdbId > 0 ? `https://www.themoviedb.org/${isShow ? "tv" : "movie"}/${tmdbId}` : null;
+    const url = bookmark.source_url || tmdbUrl;
+    const capture = await captureAndWait({
+      requestId: crypto.randomUUID(),
+      ...(url ? { url } : { sharedText: bookmark.release_year ? `${bookmark.title} (${bookmark.release_year})` : bookmark.title, titleOverride: bookmark.title }),
+      sharedTitle: bookmark.title,
+      surface: "manual",
+      clientCapturedAt: new Date().toISOString(),
+      ...(bookmark.collection_ids?.length ? { collectionIds: bookmark.collection_ids } : {}),
     });
-    const lifecycleSeed = deriveLifecycleState({
-      id: bookmark.id ?? "pending-create",
-      user_id: uid,
-      title: bookmark.title,
-      type: bookmark.type || "movie",
-      provider: bookmark.provider || "generic",
-      source_url: bookmark.source_url ?? null,
-      canonical_url: bookmark.canonical_url ?? null,
-      platform_label: bookmark.platform_label ?? null,
-      status: initialStatus,
-      runtime_minutes: bookmark.runtime_minutes ?? null,
-      release_year: bookmark.release_year ?? null,
-      poster_url: bookmark.poster_url ?? null,
-      backdrop_url: bookmark.backdrop_url ?? null,
-      tags: bookmark.tags || [],
-      mood_tags: bookmark.mood_tags || [],
-      notes: bookmark.notes ?? null,
-      metadata: baseMetadata,
-      last_shown_at: null,
-      shown_count: 0,
-      created_at: now,
-      updated_at: now,
-      is_public: false,
-      is_vaulted: bookmark.is_vaulted ?? false,
-      priority: bookmark.priority ?? 100,
-      queue_status: initialQueueStatus,
-      progress_percent: bookmark.progress_percent ?? 0,
-    });
-    const capturedAt = Timestamp.fromDate(new Date(now));
-    const data = {
-      schemaVersion: 2 as const,
-      ownerId: uid,
-      source: {
-        originalUrl: bookmark.source_url ?? null,
-        canonicalUrl: bookmark.canonical_url ?? null,
-        platform: bookmark.provider ?? "generic",
-        rawTitle: bookmark.title,
-        capturedAt,
-        captureId: null,
-      },
-      media: {
-        type: toV2MediaType(bookmark.type),
-        title: bookmark.title,
-        posterUrl: bookmark.poster_url ?? null,
-        backdropUrl: bookmark.backdrop_url ?? null,
-        releaseYear: bookmark.release_year ?? null,
-        runtimeMinutes: bookmark.runtime_minutes ?? null,
-      },
-      resolution: {
-        status: "pending" as const,
-        provider: null,
-        externalId: null,
-        confidence: null,
-        version: 1,
-      },
-      library: {
-        state: toLibraryState(initialStatus),
-        scheduledAt: null,
-        progressPercent: bookmark.progress_percent ?? 0,
-        priority: bookmark.priority ?? 100,
-        queueState: initialQueueStatus,
-        tags: bookmark.tags ?? [],
-        moodTags: bookmark.mood_tags ?? [],
-        notes: bookmark.notes ?? null,
-        rating: bookmark.user_rating ?? null,
-        review: bookmark.user_review ?? null,
-        watchedAt: toTimestamp(bookmark.watched_at),
-        lastShownAt: null,
-        shownCount: 0,
-        episodesWatched: typeof baseMetadata.episodes_watched === "number" ? baseMetadata.episodes_watched : null,
-        totalEpisodes: typeof baseMetadata.total_episodes === "number" ? baseMetadata.total_episodes : null,
-        trailerUrl: typeof baseMetadata.trailer_url === "string" ? baseMetadata.trailer_url : null,
-        watchedWith: typeof baseMetadata.watched_with === "string" ? baseMetadata.watched_with : null,
-      },
-      visibility: { isPublic: false, isVaulted: bookmark.is_vaulted ?? false, shareToken: null },
-      availability: null,
-      intelligence: {
-        autoTags: [], embeddingRef: null, fingerprint: null, clusterId: null,
-        importanceScore: null, pendingClusterAssignment: false, pipelineVersion: 0,
-        lastViewedAt: null, viewCount: 0,
-      },
-      createdAt: capturedAt,
-      updatedAt: capturedAt,
+    if (capture.status === "processing") throw new Error("This is still being saved. Check your library in a moment.");
+    if (capture.status === "duplicate") return this.getBookmark(capture.bookmarkId);
+    const own: Partial<Bookmark> = {
+      ...(bookmark.status && bookmark.status !== "backlog" ? { status: bookmark.status } : {}),
+      ...(bookmark.tags?.length ? { tags: bookmark.tags } : {}),
+      ...(bookmark.mood_tags?.length ? { mood_tags: bookmark.mood_tags } : {}),
+      ...(bookmark.notes ? { notes: bookmark.notes } : {}),
+      ...(bookmark.is_vaulted ? { is_vaulted: true } : {}),
     };
-    const validated = BookmarkV2Schema.parse(data);
-    const ref = await addDoc(bookmarksCol(uid), validated);
-    void lifecycleSeed;
-    return normalizeBookmark(ref.id, validated);
+    return Object.keys(own).length ? this.updateBookmark(capture.bookmarkId, own) : this.getBookmark(capture.bookmarkId);
   },
 
   /**
@@ -364,7 +290,9 @@ export const bookmarkService = {
       'title', 'status', 'tags', 'mood_tags', 'notes',
       'last_shown_at', 'shown_count', 'user_rating', 'user_review',
       'watched_at', 'is_vaulted', 'priority',
-      'queue_status', 'progress_percent',
+      'queue_status', 'progress_percent', 'collection_ids',
+      // A confirmed title owns its type and year; they are corrected by choosing another title.
+      ...(isV2 && currentSnap.data().resolution?.status !== 'matched' ? ['type', 'release_year'] : []),
     ]);
 
     const filteredUpdates = Object.entries(restUpdates)
@@ -380,13 +308,16 @@ export const bookmarkService = {
         notes: 'library.notes', last_shown_at: 'library.lastShownAt', shown_count: 'library.shownCount',
         user_rating: 'library.rating', user_review: 'library.review', watched_at: 'library.watchedAt',
         is_vaulted: 'visibility.isVaulted', priority: 'library.priority', queue_status: 'library.queueState',
-        progress_percent: 'library.progressPercent',
+        progress_percent: 'library.progressPercent', collection_ids: 'library.collectionIds',
+        type: 'media.type', release_year: 'media.releaseYear',
       };
       for (const [key, value] of Object.entries(filteredUpdates)) {
         const path = v2Paths[key];
         if (!path) continue;
         nextUpdates[path] = key === 'status'
           ? toLibraryState(value as Bookmark['status'])
+          : key === 'type'
+          ? toV2MediaType(value as Bookmark['type'])
           : key === 'watched_at' || key === 'last_shown_at'
             ? toTimestamp(value as string | null)
             : value;
@@ -439,7 +370,14 @@ export const bookmarkService = {
     id: string,
     candidate: EnrichmentMatchCandidate,
   ): Promise<Bookmark> {
-    await selectResolutionCandidate(id, 'selected', candidate);
+    // Choosing a title that is already saved merges the two, so the id can change.
+    const result = await selectResolutionCandidate(id, 'selected', candidate);
+    return this.getBookmark(result.bookmarkId);
+  },
+
+  /** Keeps the link without a title and restores the details of the source itself. */
+  async keepAsLink(id: string): Promise<Bookmark> {
+    await selectResolutionCandidate(id, 'manual');
     return this.getBookmark(id);
   },
 

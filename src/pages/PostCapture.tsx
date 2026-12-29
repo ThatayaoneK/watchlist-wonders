@@ -41,11 +41,11 @@ const PostCapture = () => {
     setIsSelecting(true);
     setPickerOpen(false);
     try {
-      await bookmarkService.selectResolutionCandidate(bookmarkId, candidate);
+      const saved = await bookmarkService.selectResolutionCandidate(bookmarkId, candidate);
       await queryClient.invalidateQueries({ queryKey: ["bookmarks"] });
       await queryClient.invalidateQueries({ queryKey: ["bookmark", bookmarkId] });
       toast({ title: "Matched", description: `Saved as "${candidate.title}".` });
-      navigate(bookmarkHref, { replace: true });
+      navigate(`/b/${saved.id}`, { replace: true });
     } catch {
       setError("Could not apply this match. Please try again.");
       setIsSelecting(false);

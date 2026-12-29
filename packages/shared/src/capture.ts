@@ -218,6 +218,49 @@ export type CaptureBookmarkSurface = z.infer<typeof CaptureBookmarkSurfaceSchema
 export type CaptureBookmarkRequest = z.infer<typeof CaptureBookmarkRequestSchema>;
 export type CaptureBookmarkResponse = z.infer<typeof CaptureBookmarkResponseSchema>;
 
+export type CaptureRecordStatus = CaptureBookmarkResponse["status"] | "failed";
+export interface CaptureRecord {
+  id: string;
+  status: CaptureRecordStatus;
+  surface: string;
+  bookmarkId: string | null;
+  title: string | null;
+  url: string | null;
+  createdAt: Date | null;
+  /** The original request, so a failed capture can be sent again under the same id. */
+  request: CaptureBookmarkRequest | null;
+}
+
+export const CAPTURE_SURFACE_LABELS: Record<string, string> = {
+  web_paste: "Pasted on the web", pwa_share: "Shared to the web app", flutter_share: "Shared from the app",
+  android_share: "Shared from Android", ios_share: "Shared from iPhone", import: "Imported from a file", manual: "Added by hand",
+  instagram_dm: "Instagram message", instagram_comment: "Instagram comment", instagram_mention: "Instagram mention",
+  facebook_dm: "Messenger", facebook_comment: "Facebook comment", facebook_mention: "Facebook mention",
+};
+export const CAPTURE_STATUS_LABELS: Record<CaptureRecordStatus, string> = {
+  processing: "Processing", saved: "Saved", needs_selection: "Choose a title", unresolved: "Saved as a link",
+  duplicate: "Already saved", failed: "Failed",
+};
+
+export function parseCaptureRecord(id: string, data: Record<string, unknown>): CaptureRecord | null {
+  const status = String(data.status) as CaptureRecordStatus;
+  if (!(status in CAPTURE_STATUS_LABELS)) return null;
+  const raw = (data.raw ?? {}) as Record<string, unknown>;
+  const response = (data.response ?? {}) as Record<string, unknown>;
+  const string = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : null);
+  const created = data.createdAt as { toDate?: () => Date } | undefined;
+  const request = CaptureBookmarkRequestSchema.safeParse(raw);
+  const text = string(raw.sharedText);
+  return {
+    id, status, surface: String(data.surface ?? ""),
+    bookmarkId: string(response.bookmarkId),
+    title: string(raw.titleOverride) ?? string(raw.sharedTitle) ?? (text && text.replace(/https?:\/\/\S+/g, "").trim().slice(0, 140) || null),
+    url: string(raw.url) ?? extractSharedUrl(null, text),
+    createdAt: created?.toDate?.() ?? null,
+    request: request.success ? request.data : null,
+  };
+}
+
 export const ConfirmCaptureCandidateRequestSchema = z.object({
   captureId: z.string().min(1).max(128),
   candidate: CaptureMatchCandidateSchema,
@@ -227,6 +270,7 @@ export const TitleSearchRequestSchema = z.object({
   query: z.string().trim().min(1).max(200),
   year: z.number().int().min(1880).max(2200).optional(),
 }).strict();
+export type TitleSearchRequest = z.infer<typeof TitleSearchRequestSchema>;
 export interface TitleSearchResponse { candidates: CaptureMatchCandidate[] }
 
 export const SelectTitleRequestSchema = z.object({

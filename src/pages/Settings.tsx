@@ -17,6 +17,8 @@ import { bookmarkService } from "@/services/bookmarks";
 import { authService } from "@/services/auth";
 import { socialService } from "@/services/social";
 import { fcmService } from "@/services/fcm";
+import { ConnectionsCard } from "@/features/settings/components/ConnectionsCard";
+import { DigestCard } from "@/features/settings/components/DigestCard";
 import type { Bookmark } from "@/types/database";
 
 function getErrorCode(error: unknown): string | null {
@@ -418,6 +420,9 @@ const Settings = () => {
                 </div>
               </CardContent>
             </Card>
+
+            <DigestCard preferences={privatePrefs} userId={user?.uid} />
+            <ConnectionsCard />
 
             {/* ── Public Profile ──────────────────────────────────── */}
             <Card>

@@ -1,5 +1,6 @@
 import { useState, useRef } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { SocialImport } from "@/features/library/components/SocialImport";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Upload, FileText, CheckCircle2, AlertCircle, ArrowLeft, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -57,6 +58,9 @@ export default function Import() {
     if (file) handleFile(file);
   }
 
+  const [params, setParams] = useSearchParams();
+  const source = params.get("from") === "social" ? "social" : "imdb";
+
   function handleFileInput(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (file) handleFile(file);
@@ -89,11 +93,18 @@ export default function Import() {
             Back
           </Button>
           <div>
-            <h1 className="text-xl font-bold text-foreground">Import from IMDb</h1>
-            <p className="text-sm text-muted-foreground">Bring your existing watchlist in one go</p>
+            <h1 className="text-xl font-bold text-foreground">Import</h1>
+            <p className="text-sm text-muted-foreground">Bring what you saved elsewhere into your library</p>
           </div>
         </div>
 
+        <div className="flex gap-2" role="tablist" aria-label="Import from">
+          {([["imdb", "IMDb"], ["social", "Instagram or Facebook"]] as const).map(([value, label]) => (
+            <Button key={value} role="tab" aria-selected={source === value} size="sm" variant={source === value ? "default" : "outline"} disabled={step === "importing"} onClick={() => setParams({ from: value }, { replace: true })}>{label}</Button>
+          ))}
+        </div>
+        {source === "social" && <SocialImport />}
+        {source === "imdb" && <>
         {/* Step: Upload */}
         {step === "upload" && (
           <div className="space-y-4">
@@ -282,6 +293,7 @@ export default function Import() {
             </div>
           </div>
         )}
+        </>}
       </div>
     </div>
   );

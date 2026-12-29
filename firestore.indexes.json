@@ -229,6 +229,26 @@
         }
       ],
       "collectionGroup": "clusters"
+    },
+    {
+      "collectionGroup": "profile",
+      "fieldPath": "digest.enabled",
+      "indexes": [
+        {
+          "queryScope": "COLLECTION",
+          "order": "ASCENDING"
+        },
+        {
+          "queryScope": "COLLECTION_GROUP",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "socialEvents",
+      "fieldPath": "expireAt",
+      "ttl": true,
+      "indexes": []
     }
   ]
 }

@@ -13,14 +13,15 @@ import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { detectProvider, cn } from "@/lib/utils";
-import { enrichUrl } from "@/services/functions";
-import { captureAndWait, confirmCaptureCandidate } from "@/services/captureShare";
+import { enrichUrl, searchTitles } from "@/services/functions";
+import { captureAndWait } from "@/services/captureShare";
 import { bookmarkService } from "@/services/bookmarks";
 import { attachmentService } from "@/services/attachments";
 import { buildSmartFillData, mapGenresToMoodTags, type EnrichmentMatchCandidate, type MatchConfidence } from "@/lib/enrichmentSmartFill";
 import { getSafeErrorMessage } from "@/lib/errorMessage";
 import { ConfirmMetadataDialog, type ConfirmMetadataPayload } from "@/components/bookmarks/ConfirmMetadataDialog";
 import { CandidateGrid } from "@/components/bookmarks/CandidateGrid";
+import { CollectionPicker } from "@/features/library/components/CollectionPicker";
 import { QuickScheduleSheet } from "@/components/schedules/QuickScheduleSheet";
 import type { Bookmark } from "@/types/database";
 import { queryKeys } from "@/lib/queryKeys";
@@ -133,7 +134,7 @@ const NewBookmark = () => {
   const [step, setStep] = useState<Step>("paste");
 
   // URL enrichment state — pre-fill with demo URL if ?demo=1
-  const [url, setUrl] = useState(searchParams.get("demo") === "1" ? DEMO_URL : "");
+  const [url, setUrl] = useState(searchParams.get("demo") === "1" ? DEMO_URL : searchParams.get("url") ?? "");
   const [isEnriching, setIsEnriching] = useState(false);
   const [enrichError, setEnrichError] = useState<string | null>(null);
 
@@ -182,38 +183,41 @@ const NewBookmark = () => {
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [savedBookmark, setSavedBookmark] = useState<Bookmark | null>(null);
   const manualRequestIdRef = useRef(crypto.randomUUID());
+  const autoTitleRef = useRef("");
+  const pickedByPersonRef = useRef(false);
+  const savedAsDuplicateRef = useRef(false);
+  const [collectionIds, setCollectionIds] = useState<string[]>([]);
 
   // Create bookmark mutation
   const createBookmarkMutation = useMutation({
     mutationFn: async (bookmarkData: Parameters<typeof bookmarkService.createBookmark>[0]) => {
-      let capture = await captureAndWait({
+      const link = bookmarkData.source_url ?? undefined;
+      const titleWasTyped = !link || bookmarkData.title !== autoTitleRef.current;
+      const picked = matchCandidates.find((item) => `${item.tmdbId}-${item.mediaType}` === selectedCandidateKey);
+      const capture = await captureAndWait({
         requestId: manualRequestIdRef.current,
-        url: bookmarkData.source_url ?? undefined,
+        url: link,
+        ...(link ? {} : { sharedText: bookmarkData.release_year ? `${bookmarkData.title} (${bookmarkData.release_year})` : bookmarkData.title }),
+        ...(titleWasTyped && !picked ? { titleOverride: bookmarkData.title } : {}),
         sharedTitle: bookmarkData.title,
+        ...(collectionIds.length ? { collectionIds } : {}),
         surface: "manual",
         clientCapturedAt: new Date().toISOString(),
       });
-      if (capture.status === "needs_selection" && selectedCandidateKey) {
-        const selected = capture.candidates.find(
-          (candidate) => `${candidate.tmdbId}-${candidate.mediaType}` === selectedCandidateKey,
-        );
-        if (selected) capture = await confirmCaptureCandidate({ captureId: capture.captureId, candidate: selected });
-      }
-      if (capture.status === "processing" || !("bookmarkId" in capture)) {
-        throw new Error("Capture did not produce a bookmark.");
-      }
+      if (capture.status === "processing") throw new Error("This is still being saved. Check your library in a moment.");
       const isDuplicate = capture.status === "duplicate";
-      const bookmark = isDuplicate
-        ? await bookmarkService.getBookmark(capture.bookmarkId)
-        : await bookmarkService.updateBookmark(capture.bookmarkId, {
-            title: bookmarkData.title,
-            status: bookmarkData.status,
-            tags: bookmarkData.tags,
-            mood_tags: bookmarkData.mood_tags,
-            notes: bookmarkData.notes,
-            priority: bookmarkData.priority,
-            queue_status: bookmarkData.queue_status,
-          });
+      // The title the person picked here wins over whatever the server found on its own.
+      const matched = picked && !isDuplicate && pickedByPersonRef.current
+        ? await bookmarkService.selectResolutionCandidate(capture.bookmarkId, picked)
+        : await bookmarkService.getBookmark(capture.bookmarkId);
+      const isUnmatched = matched.metadata?.resolution_status !== "matched";
+      const bookmark = isDuplicate || matched.id !== capture.bookmarkId ? matched : await bookmarkService.updateBookmark(matched.id, {
+        ...(isUnmatched ? { title: bookmarkData.title, type: bookmarkData.type, release_year: bookmarkData.release_year } : {}),
+        tags: bookmarkData.tags,
+        mood_tags: bookmarkData.mood_tags,
+        notes: bookmarkData.notes,
+      });
+      savedAsDuplicateRef.current = isDuplicate || matched.id !== capture.bookmarkId;
       if (!isDuplicate && attachments.length > 0) {
         setUploadProgress(0);
         for (let i = 0; i < attachments.length; i++) {
@@ -226,10 +230,11 @@ const NewBookmark = () => {
     onSuccess: (bookmark) => {
       queryClient.invalidateQueries({ queryKey: ["bookmarks"] });
       setUploadProgress(0);
-      toast({
-        title: "Saved to watchlist!",
-        description: `"${bookmark.title}" added successfully.`,
-      });
+      // The next save on this page is a new one.
+      manualRequestIdRef.current = crypto.randomUUID();
+      toast(savedAsDuplicateRef.current
+        ? { title: "Already in your library", description: `"${bookmark.title}" was saved before.` }
+        : { title: "Saved to watchlist!", description: `"${bookmark.title}" added successfully.` });
       // Offer to schedule
       setSavedBookmark(bookmark);
       setScheduleOpen(true);
@@ -275,6 +280,8 @@ const NewBookmark = () => {
   };
 
   const applyMatchCandidate = (candidate: EnrichmentMatchCandidate, selectedBy: "auto" | "user" = "user") => {
+    pickedByPersonRef.current = selectedBy === "user";
+    autoTitleRef.current = candidate.title;
     setSelectedCandidateKey(`${candidate.tmdbId}-${candidate.mediaType}`);
     setShowManualSearch(false);
     setMatchConfidence("high");
@@ -402,6 +409,7 @@ const NewBookmark = () => {
       const topCandidate = smartFill.matchCandidates[0];
 
       setTitle(rawTitle);
+      autoTitleRef.current = rawTitle;
       if (typeof data.posterUrl === "string") setPosterUrl(data.posterUrl);
       if (typeof data.runtimeMinutes === "number") setRuntimeMinutes(data.runtimeMinutes);
       if (smartFill.releaseYear) setReleaseYear(smartFill.releaseYear);
@@ -490,18 +498,12 @@ const NewBookmark = () => {
     if (!trimmed) return;
     setIsManualSearching(true);
     try {
-      const data = await enrichUrl(trimmed);
-      const smartFill = buildSmartFillData(data);
-      if (smartFill.matchCandidates.length > 0) {
-        setMatchCandidates(smartFill.matchCandidates);
-        setMatchConfidence(smartFill.matchConfidence === "unknown" ? "low" : smartFill.matchConfidence);
+      const found = await searchTitles(trimmed);
+      if (found.length > 0) {
+        setMatchCandidates(found);
+        setMatchConfidence("low");
         setSelectedCandidateKey(null);
-        setMetadata((prev) => ({
-          ...prev,
-          resolution_status: "needs_selection",
-          resolution_requires_selection: true,
-          match_candidates: smartFill.matchCandidates,
-        }));
+        setMetadata((prev) => ({ ...prev, resolution_status: "needs_selection", resolution_requires_selection: true, match_candidates: found }));
       } else {
         openManualEntry(trimmed);
       }
@@ -523,12 +525,6 @@ const NewBookmark = () => {
       ...metadata,
       ...(trimmedDescription ? { overview: trimmedDescription } : {}),
     };
-    if (duplicateBookmark) {
-      const shouldContinue = window.confirm(
-        `"${duplicateBookmark.title}" is already in your watchlist. Save this as another copy?`,
-      );
-      if (!shouldContinue) return;
-    }
     createBookmarkMutation.mutate({
       title: title.trim(),
       type,
@@ -708,7 +704,7 @@ const NewBookmark = () => {
               <Link to={`/b/${duplicateBookmark.id}`} className="text-primary hover:underline">
                 View "{duplicateBookmark.title}"
               </Link>
-              <span className="text-muted-foreground"> · You can still save another copy.</span>
+              <span className="text-muted-foreground">. Saving again keeps one copy.</span>
             </div>
           </div>
         )}
@@ -972,6 +968,11 @@ const NewBookmark = () => {
                 )}
               </div>
 
+              <div className="space-y-2">
+                <Label className="text-sm font-medium">Collections</Label>
+                <CollectionPicker value={collectionIds} onChange={setCollectionIds} />
+              </div>
+
               {/* Files */}
               <div className="space-y-2">
                 <Label className="text-sm font-medium">Files (optional)</Label>
@@ -1041,9 +1042,9 @@ const NewBookmark = () => {
         open={scheduleOpen}
         onOpenChange={(open) => {
           setScheduleOpen(open);
-          if (!open) navigate("/dashboard");
+          if (!open) navigate("/library");
         }}
-        onScheduled={() => navigate("/dashboard")}
+        onScheduled={() => navigate("/library")}
       />
     </div>
   );

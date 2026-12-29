@@ -1,5 +1,9 @@
 import { httpsCallable } from "firebase/functions";
 import { fbFunctions } from "@/lib/firebase";
+import type {
+  CaptureMatchCandidate, RetryExtractionResponse, SelectTitleResponse, SocialLinkCodeResponse, SocialPlatform,
+  SocialStatusResponse, TitleSearchRequest, TitleSearchResponse,
+} from "@watchmarks/shared/capture";
 
 export interface EnrichResponse {
   [key: string]: unknown;
@@ -11,21 +15,35 @@ export async function enrichUrl(url: string): Promise<EnrichResponse> {
   return result.data as EnrichResponse;
 }
 
-export async function selectResolutionCandidate(
+async function call<Request, Response>(name: string, data: Request): Promise<Response> {
+  return (await httpsCallable<Request, Response>(fbFunctions, name)(data)).data;
+}
+
+export function selectResolutionCandidate(
   bookmarkId: string,
-  action: "selected" | "skipped",
+  action: "selected" | "skipped" | "manual",
   candidate?: unknown,
-): Promise<void> {
-  const callable = httpsCallable<
-    { bookmarkId: string; action: "selected" | "skipped"; candidate?: unknown },
-    unknown
-  >(fbFunctions, "selectResolutionCandidate");
-  await callable({ bookmarkId, action, candidate });
+): Promise<SelectTitleResponse> {
+  return call("selectResolutionCandidate", { bookmarkId, action, candidate });
 }
 
 export const skipResolutionSelection = async (bookmarkId: string): Promise<void> => {
-  await selectResolutionCandidate(bookmarkId, 'skipped');
+  await selectResolutionCandidate(bookmarkId, "skipped");
 };
+
+export const retryExtraction = (bookmarkId: string): Promise<RetryExtractionResponse> => call("retryExtraction", { bookmarkId });
+
+export async function searchTitles(query: string): Promise<CaptureMatchCandidate[]> {
+  const year = query.match(/\((\d{4})\)\s*$/)?.[1];
+  const response = await call<TitleSearchRequest, TitleSearchResponse>("searchTitles", {
+    query: year ? query.replace(/\(\d{4}\)\s*$/, "").trim() || query : query, ...(year ? { year: Number(year) } : {}),
+  });
+  return response.candidates;
+}
+
+export const getSocialStatus = (): Promise<SocialStatusResponse> => call("getSocialStatus", {});
+export const createSocialLinkCode = (platform: SocialPlatform): Promise<SocialLinkCodeResponse> => call("createSocialLinkCode", { platform });
+export const disconnectSocialAccount = (platform: SocialPlatform): Promise<{ ok: true }> => call("disconnectSocialAccount", { platform });
 
 export interface SearchBookmarksResponse {
   results: Array<{

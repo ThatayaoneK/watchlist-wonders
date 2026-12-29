@@ -65,6 +65,16 @@
       "require": "./dist/cjs/availability.js",
       "types": "./dist/types/availability.d.ts",
       "import": "./dist/esm/availability.js"
+    },
+    "./library": {
+      "types": "./dist/types/library.d.ts",
+      "import": "./dist/esm/library.js",
+      "require": "./dist/cjs/library.js"
+    },
+    "./savedExport": {
+      "types": "./dist/types/savedExport.d.ts",
+      "import": "./dist/esm/savedExport.js",
+      "require": "./dist/cjs/savedExport.js"
     }
   },
   "dependencies": {
