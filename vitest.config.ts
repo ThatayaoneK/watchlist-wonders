@@ -9,7 +9,7 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    include: ["src/**/*.test.ts", "src/**/*.test.tsx", "functions/src/**/*.test.ts"],
+    include: ["src/**/*.test.ts", "src/**/*.test.tsx", "functions/src/**/*.test.ts", "apps/mobile/lib/**/*.test.ts"],
     clearMocks: true,
     restoreMocks: true,
   },

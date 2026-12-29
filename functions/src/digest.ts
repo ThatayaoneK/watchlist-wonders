@@ -86,9 +86,10 @@ export async function runDigest(now: Date, senders: DigestSenders, appUrl: strin
       await db.doc(`users/${uid}/notifications/digest-${clock.date}`).set({
         user_id: uid, bookmark_id: null, schedule_id: null, title: digest.title, body: digest.lines.join(" "), read_at: null, created_at: now.toISOString(),
       });
-      const token = profile.get("fcm_token");
+      const browser = preferences.push && profile.get("push_enabled") ? profile.get("fcm_token") : null;
+      const phone = preferences.push ? profile.get("mobile_fcm_token") : null;
       const deliveries = await Promise.allSettled([
-        preferences.push && profile.get("push_enabled") && typeof token === "string" ? senders.push(token, digest, url) : null,
+        ...[browser, phone].map((token) => typeof token === "string" && token ? senders.push(token, digest, url) : null),
         preferences.email ? senders.email(uid, digest, url) : null,
       ]);
       for (const delivery of deliveries) if (delivery.status === "rejected") logger.warn("[digest] delivery failed", { uid });

@@ -393,12 +393,13 @@ service cloud.firestore {
       allow read: if owns(uid);
       allow create, update: if owns(uid)
         && request.resource.data.keys().hasOnly([
-          'fcm_token', 'push_enabled', 'email_reminders_enabled',
+          'fcm_token', 'mobile_fcm_token', 'push_enabled', 'email_reminders_enabled',
           'favorite_genres', 'preferred_providers', 'onboarding_completed_at',
           'onboarding_added_ids', 'updated_at', 'digest'
         ])
         && (!('digest' in request.resource.data) || validDigest(request.resource.data.digest))
         && validOptionalString(request.resource.data, 'fcm_token', 4096)
+        && validOptionalString(request.resource.data, 'mobile_fcm_token', 4096)
         && validOptionalString(request.resource.data, 'onboarding_completed_at', 40)
         && validOptionalString(request.resource.data, 'updated_at', 40)
         && (!('push_enabled' in request.resource.data)

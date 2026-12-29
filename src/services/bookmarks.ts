@@ -23,6 +23,7 @@ import type { Bookmark } from '@/types/database';
 import { semanticSearchBookmarks, selectResolutionCandidate, skipResolutionSelection, recordBookmarkView } from '@/services/functions';
 import { captureAndWait } from '@/services/captureShare';
 import { buildLifecycleUpdate } from "@/engine/lifecycle";
+import { buildBookmarkPatch, toLibraryState } from "@watchmarks/shared/bookmarkPatch";
 import { normalizeBookmark } from '@/services/bookmarkNormalizer';
 import {
   validateBookmarkCreateVisibility,
@@ -68,40 +69,6 @@ export interface BookmarkPageCursor {
 
 function newestFirst(left: Bookmark, right: Bookmark): number {
   return Date.parse(right.created_at) - Date.parse(left.created_at);
-}
-
-function toTimestamp(value: string | null | undefined): Timestamp | null {
-  if (!value) return null;
-  const date = new Date(value);
-  return Number.isFinite(date.getTime()) ? Timestamp.fromDate(date) : null;
-}
-
-function toLibraryState(status: Bookmark["status"] | undefined): "saved" | "watching" | "watched" | "dropped" {
-  if (status === "watching") return "watching";
-  if (status === "done") return "watched";
-  if (status === "dropped") return "dropped";
-  return "saved";
-}
-
-function toV2MediaType(type: Bookmark["type"] | undefined) {
-  return type === "doc" ? "documentary" as const : (type ?? "other");
-}
-
-const CLIENT_METADATA_FIELDS = new Set([
-  "episodes_watched",
-  "total_episodes",
-  "trailer_url",
-  "youtube_trailer_url",
-  "watched_with",
-  "lifecycle_state",
-  "lifecycle_updated_at",
-]);
-
-function clientOwnedMetadata(metadata: Bookmark["metadata"] | undefined): Bookmark["metadata"] {
-  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return {};
-  return Object.fromEntries(
-    Object.entries(metadata).filter(([key]) => CLIENT_METADATA_FIELDS.has(key)),
-  );
 }
 
 export const bookmarkService = {
@@ -283,63 +250,7 @@ export const bookmarkService = {
     const ref = doc(db, 'users', uid, 'bookmarks', id);
     const currentSnap = await getDoc(ref);
     if (!currentSnap.exists()) throw new Error('Bookmark not found');
-    const isV2 = currentSnap.data().schemaVersion === 2;
-    const { metadata, ...restUpdates } = updates;
-
-    const allowedUpdateFields = new Set<string>([
-      'title', 'status', 'tags', 'mood_tags', 'notes',
-      'last_shown_at', 'shown_count', 'user_rating', 'user_review',
-      'watched_at', 'is_vaulted', 'priority',
-      'queue_status', 'progress_percent', 'collection_ids',
-      // A confirmed title owns its type and year; they are corrected by choosing another title.
-      ...(isV2 && currentSnap.data().resolution?.status !== 'matched' ? ['type', 'release_year'] : []),
-    ]);
-
-    const filteredUpdates = Object.entries(restUpdates)
-      .filter(([key, value]) => allowedUpdateFields.has(key) && value !== undefined)
-      .reduce((acc, [key, value]) => ({ ...acc, [key]: value }), {});
-
-    const nextUpdates: UpdateData<DocumentData> = isV2
-      ? { updatedAt: Timestamp.now() }
-      : { ...filteredUpdates, updated_at: new Date().toISOString() };
-    if (isV2) {
-      const v2Paths: Record<string, string> = {
-        title: 'media.title', status: 'library.state', tags: 'library.tags', mood_tags: 'library.moodTags',
-        notes: 'library.notes', last_shown_at: 'library.lastShownAt', shown_count: 'library.shownCount',
-        user_rating: 'library.rating', user_review: 'library.review', watched_at: 'library.watchedAt',
-        is_vaulted: 'visibility.isVaulted', priority: 'library.priority', queue_status: 'library.queueState',
-        progress_percent: 'library.progressPercent', collection_ids: 'library.collectionIds',
-        type: 'media.type', release_year: 'media.releaseYear',
-      };
-      for (const [key, value] of Object.entries(filteredUpdates)) {
-        const path = v2Paths[key];
-        if (!path) continue;
-        nextUpdates[path] = key === 'status'
-          ? toLibraryState(value as Bookmark['status'])
-          : key === 'type'
-          ? toV2MediaType(value as Bookmark['type'])
-          : key === 'watched_at' || key === 'last_shown_at'
-            ? toTimestamp(value as string | null)
-            : value;
-      }
-    }
-    if (metadata && typeof metadata === "object" && !Array.isArray(metadata)) {
-      const owned = clientOwnedMetadata(metadata);
-      if (isV2) {
-        const metadataPaths: Record<string, string> = {
-          episodes_watched: 'library.episodesWatched', total_episodes: 'library.totalEpisodes',
-          trailer_url: 'library.trailerUrl', youtube_trailer_url: 'library.trailerUrl',
-          watched_with: 'library.watchedWith',
-        };
-        for (const [key, value] of Object.entries(owned)) {
-          if (metadataPaths[key] && value !== undefined) nextUpdates[metadataPaths[key]] = value;
-        }
-      } else {
-        for (const [key, value] of Object.entries(owned)) {
-          nextUpdates[`metadata.${key}`] = value;
-        }
-      }
-    }
+    const nextUpdates = buildBookmarkPatch(currentSnap.data(), updates) as UpdateData<DocumentData>;
 
     const needsVisibilityCheck = updates.is_vaulted !== undefined;
 

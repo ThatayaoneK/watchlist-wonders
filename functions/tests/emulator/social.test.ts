@@ -134,7 +134,7 @@ describe("digest and collections against Firestore", () => {
   it("sends one digest a day at the chosen hour and only to people who asked", async () => {
     const now = new Date("2026-12-29T07:05:00.000Z");
     const person = async (id: string, digest: Record<string, unknown> | null) => {
-      await db.doc(`users/${id}/profile/private`).set({ digest, push_enabled: true, fcm_token: `token-${id}` });
+      await db.doc(`users/${id}/profile/private`).set({ digest, push_enabled: true, fcm_token: `token-${id}`, mobile_fcm_token: `phone-${id}` });
       await db.doc(`users/${id}/bookmarks/b`).set({ title: "Arrival", type: "movie", provider: "generic", status: "backlog", tags: [], mood_tags: [], metadata: { resolution_status: "matched" }, user_id: id, created_at: "2026-12-29T06:00:00.000Z", updated_at: "2026-12-29T06:00:00.000Z" });
     };
     const base = { enabled: true, hour: 9, time_zone: "Africa/Gaborone", push: true, email: false };
@@ -146,8 +146,7 @@ describe("digest and collections against Firestore", () => {
     await runDigest(now, { push, email }, "https://app.example");
     await runDigest(new Date(now.getTime() + 60_000), { push, email }, "https://app.example");
     const mine = push.mock.calls.filter((call) => String((call as unknown[])[0]).includes(uid));
-    expect(mine).toHaveLength(1);
-    expect((mine[0] as unknown[])[0]).toBe(`token-${uid}`);
+    expect(mine.map((call) => (call as unknown[])[0])).toEqual([`token-${uid}`, `phone-${uid}`]);
     expect(email).not.toHaveBeenCalled();
     expect((await db.doc(`users/${uid}/notifications/digest-2026-12-29`).get()).get("title")).toBe("1 new save today");
   });

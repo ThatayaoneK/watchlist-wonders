@@ -75,6 +75,16 @@
       "types": "./dist/types/savedExport.d.ts",
       "import": "./dist/esm/savedExport.js",
       "require": "./dist/cjs/savedExport.js"
+    },
+    "./lifecycle": {
+      "types": "./dist/types/lifecycle.d.ts",
+      "import": "./dist/esm/lifecycle.js",
+      "require": "./dist/cjs/lifecycle.js"
+    },
+    "./bookmarkPatch": {
+      "types": "./dist/types/bookmarkPatch.d.ts",
+      "import": "./dist/esm/bookmarkPatch.js",
+      "require": "./dist/cjs/bookmarkPatch.js"
     }
   },
   "dependencies": {

@@ -1,5 +1,10 @@
 import type { ExpoConfig } from "expo/config";
 
+// CI already has these values under the web app's names.
+const setting = (name: string) => process.env[name] || process.env[`VITE_${name}`];
+const googleServicesFile = process.env.GOOGLE_SERVICES_JSON;
+const isTestBuild = Boolean(process.env.FIREBASE_EMULATOR_HOST);
+
 const config: ExpoConfig = {
   name: "Watchmarks",
   slug: "watchmarks",
@@ -8,37 +13,34 @@ const config: ExpoConfig = {
   orientation: "portrait",
   userInterfaceStyle: "dark",
   icon: "./assets/icon.png",
-  splash: {
-    resizeMode: "contain",
-    backgroundColor: "#09090b",
-  },
+  splash: { resizeMode: "contain", backgroundColor: "#141414" },
   ios: {
     supportsTablet: false,
     bundleIdentifier: "com.watchmarks.app",
-    infoPlist: {
-      NSPhotoLibraryUsageDescription: "Used for profile pictures",
-    },
+    infoPlist: { NSPhotoLibraryUsageDescription: "Used for profile pictures" },
   },
   android: {
-    adaptiveIcon: { backgroundColor: "#09090b" },
+    adaptiveIcon: { backgroundColor: "#141414" },
     package: "com.watchmarks.app",
-    intentFilters: [
-      {
-        action: "android.intent.action.SEND",
-        data: [{ mimeType: "text/plain" }],
-        category: ["android.intent.category.DEFAULT"],
-      },
-    ],
+    versionCode: Number(process.env.ANDROID_VERSION_CODE) || 1,
+    // Received by modules/share-inbox, which stores each share before the app reads it.
+    intentFilters: [{ action: "SEND", data: [{ mimeType: "text/plain" }], category: ["DEFAULT"] }],
+    // Only needed for push notifications. Everything else works without it.
+    ...(googleServicesFile ? { googleServicesFile } : {}),
   },
-  plugins: ["expo-router"],
+  plugins: [
+    "expo-router",
+    "expo-notifications",
+    // The Firebase emulators speak plain HTTP. Real builds keep Android's HTTPS-only default.
+    ...(isTestBuild ? [["expo-build-properties", { android: { usesCleartextTraffic: true } }] as [string, unknown]] : []),
+  ],
   experiments: { typedRoutes: true },
   extra: {
-    FIREBASE_API_KEY: process.env.FIREBASE_API_KEY,
-    FIREBASE_AUTH_DOMAIN: process.env.FIREBASE_AUTH_DOMAIN,
-    FIREBASE_PROJECT_ID: process.env.FIREBASE_PROJECT_ID,
-    FIREBASE_STORAGE_BUCKET: process.env.FIREBASE_STORAGE_BUCKET,
-    FIREBASE_MESSAGING_SENDER_ID: process.env.FIREBASE_MESSAGING_SENDER_ID,
-    FIREBASE_APP_ID: process.env.FIREBASE_APP_ID,
+    ...Object.fromEntries([
+      "FIREBASE_API_KEY", "FIREBASE_AUTH_DOMAIN", "FIREBASE_PROJECT_ID", "FIREBASE_STORAGE_BUCKET", "FIREBASE_MESSAGING_SENDER_ID", "FIREBASE_APP_ID",
+    ].map((name) => [name, setting(name)])),
+    FIREBASE_EMULATOR_HOST: process.env.FIREBASE_EMULATOR_HOST,
+    eas: { projectId: "66eecb19-193f-4658-96bc-7eeb5b39af22" },
   },
 };
 
