@@ -99,6 +99,19 @@ const account = await (await fetch("http://127.0.0.1:9099/identitytoolkit.google
 })).json();
 uid = account.localId;
 assert.ok(uid, "The test account was not created");
+// What a library from the first versions can hold. The app must open with it.
+for (const [id, fields] of Object.entries({
+  "old-unknown-site": { title: "Old reel", provider: "unknown", type: "clip", enriched: false },
+  "old-other-site": { title: "Old series", provider: "disneyplus", type: "series", status: "scheduled" },
+  "old-bare": { title: "", provider: "" },
+})) {
+  const response = await fetch(`${documents}/users/${uid}/bookmarks?documentId=${id}`, {
+    method: "POST", headers: { Authorization: "Bearer owner", "content-type": "application/json" },
+    body: JSON.stringify({ fields: Object.fromEntries(Object.entries({ user_id: uid, created_at: "2026-01-15T10:00:00.000Z", ...fields })
+      .map(([key, value]) => [key, typeof value === "boolean" ? { booleanValue: value } : { stringValue: value }])) }),
+  });
+  assert.ok(response.ok, `Could not add the old item ${id}: ${response.status}`);
+}
 shell("input keyevent KEYCODE_HOME");
 await until("the home screen to settle", () => nodes().length > 0, 120);
 adb("logcat", "-b", "all", "-c");

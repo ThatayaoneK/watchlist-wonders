@@ -66,8 +66,8 @@ export default function LibraryScreen() {
         {showFilters && (
           <View style={styles.filters}>
             <Options title="Sort" options={LIBRARY_SORTS} value={sort} onPick={(value) => setSort(value as LibrarySort)} />
-            <Options title="Saved from" options={present(bookmarks, (item) => item.provider).map((value) => ({ value, label: PROVIDER_LABELS[value] }))} value={filters.provider} onPick={(value) => toggle("provider", value)} />
-            <Options title="Type" options={present(bookmarks, (item) => item.type).map((value) => ({ value, label: TYPE_LABELS[value] }))} value={filters.type} onPick={(value) => toggle("type", value)} />
+            <Options title="Saved from" options={present(bookmarks, (item) => item.provider).map((value) => ({ value, label: PROVIDER_LABELS[value] ?? value }))} value={filters.provider} onPick={(value) => toggle("provider", value)} />
+            <Options title="Type" options={present(bookmarks, (item) => item.type).map((value) => ({ value, label: TYPE_LABELS[value] ?? value }))} value={filters.type} onPick={(value) => toggle("type", value)} />
             <Options title="Status" options={present(bookmarks, (item) => item.status).map((value) => ({ value, label: STATUS_LABELS[value] }))} value={filters.status} onPick={(value) => toggle("status", value)} />
           </View>
         )}

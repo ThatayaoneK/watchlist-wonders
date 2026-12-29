@@ -1,0 +1,73 @@
+name: Upgrade repro
+on:
+  push:
+    branches: ["claude/project-thread-k9g767"]
+    paths: ["tests/stack/android-upgrade.mjs", ".github/workflows/upgrade-repro.yml"]
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { name: old, ref: 2a329067d4a9998e7c644447275a0b8eacc0f0d6, code: 14 }
+          - { name: bad, ref: 5b07cec, code: 18 }
+          - { name: new, ref: "", code: 30 }
+    runs-on: ubuntu-latest
+    env:
+      FIREBASE_API_KEY: fake-api-key-for-ci
+      FIREBASE_AUTH_DOMAIN: demo-watchmarks.firebaseapp.com
+      FIREBASE_PROJECT_ID: demo-watchmarks
+      FIREBASE_STORAGE_BUCKET: demo-watchmarks.appspot.com
+      FIREBASE_MESSAGING_SENDER_ID: "1234567890"
+      FIREBASE_APP_ID: "1:1234567890:web:ci"
+      FIREBASE_EMULATOR_HOST: 10.0.2.2
+      ANDROID_VERSION_CODE: ${{ matrix.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: git checkout ${{ matrix.ref || github.sha }}
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: gradle/actions/setup-gradle@v4
+      - run: npm ci && npm run build:shared
+      - run: |
+          cd apps/mobile && npx expo prebuild --platform android --no-install
+          cd android && ./gradlew assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon --console=plain
+          cp app/build/outputs/apk/release/app-release.apk $GITHUB_WORKSPACE/${{ matrix.name }}.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: "apk-${{ matrix.name }}", path: "${{ matrix.name }}.apk" }
+  upgrade:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with: { pattern: "apk-*", merge-multiple: true, path: apks }
+      - run: |
+          nohup node node_modules/.bin/firebase emulators:start --only auth,firestore --project demo-watchmarks > backend.log 2>&1 &
+          for i in $(seq 90); do grep -q "All emulators ready" backend.log && exit 0; sleep 2; done; cat backend.log; exit 1
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: default
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          disable-animations: true
+          script: node tests/stack/android-upgrade.mjs apks/old.apk apks/bad.apk apks/new.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: upgrade, path: share-test }

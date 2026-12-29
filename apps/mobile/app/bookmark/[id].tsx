@@ -4,7 +4,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import type { Bookmark } from "@watchmarks/shared/database";
 import { bookmarkGenres, isUnresolvedBookmark } from "@watchmarks/shared/library";
-import { Cover, ProviderBadge, TINT } from "../../components/Cover";
+import { Cover, ProviderBadge, tint } from "../../components/Cover";
 import { useLibrary } from "../../components/LibraryProvider";
 import { Button, Card, Chip, Field, Message, Section, text, type IconName } from "../../components/ui";
 import { coverUrl, shortTitle } from "../../lib/cover";
@@ -52,7 +52,7 @@ export default function BookmarkScreen() {
   return (
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <View style={styles.hero}>
-        {!picture && <LinearGradient colors={TINT[bookmark.provider]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />}
+        {!picture && <LinearGradient colors={tint(bookmark.provider)} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />}
         {picture && <Image source={{ uri: picture }} style={StyleSheet.absoluteFill} resizeMode="cover" blurRadius={coverUrl(bookmark.backdrop_url) ? 0 : 14} accessibilityIgnoresInvertColors />}
         <LinearGradient colors={["rgba(20,20,20,0.7)", "rgba(20,20,20,0.25)", color.background]} locations={[0, 0.4, 1]} style={StyleSheet.absoluteFill} />
       </View>
