@@ -104,6 +104,31 @@ describe("capture inbox", () => {
     expect(test.accepted).toEqual([id(1), id(2)]);
   });
 
+  it("keeps a capture while saving is not live and sends it once it is", async () => {
+    const test = setup([share(1), share(2)]);
+    test.send.mockRejectedValueOnce(failure("not-found"));
+    await test.inbox.collect();
+    await test.inbox.flush();
+    expect(test.entries().map((entry) => entry.state)).toEqual(["waiting", "waiting"]);
+    expect(test.entries()[0].message).toContain("isn't switched on yet");
+    await test.inbox.flush(true);
+    expect(test.accepted).toEqual([id(1), id(2)]);
+  });
+
+  it("brings back captures an earlier version gave up on, but not empty or truly refused ones", async () => {
+    const test = setup([share(1, { text: " " }), share(2), share(3)]);
+    test.send.mockRejectedValueOnce(failure("invalid-argument")).mockRejectedValueOnce(failure("invalid-argument"));
+    await test.inbox.collect();
+    await test.inbox.flush();
+    const [key, stored] = [...test.disk][0];
+    // The earlier version stored no reason.
+    test.disk.set(key, JSON.stringify((JSON.parse(stored) as InboxEntry[]).map((entry) => entry.id === id(2) ? { ...entry, refusal: undefined } : entry)));
+    const updated = test.make();
+    await updated.flush();
+    expect(test.accepted).toEqual([id(2)]);
+    expect(test.entries().map((entry) => [entry.id, entry.state])).toEqual([[id(1), "rejected"], [id(3), "rejected"]]);
+  });
+
   it("keeps a capture when the hourly limit is reached", async () => {
     const test = setup([share(1)]);
     test.send.mockRejectedValueOnce(failure("resource-exhausted"));

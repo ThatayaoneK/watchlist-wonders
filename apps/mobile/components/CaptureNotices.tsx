@@ -40,7 +40,7 @@ export function CaptureNotices() {
         <View style={styles.card}>
           {!delayed.length && <ActivityIndicator color={color.text} />}
           <View style={styles.words}>
-            <Text style={text.item}>{queued.length === 1 ? "Saving 1 item" : `Saving ${queued.length} items`}</Text>
+            <Text style={text.item}>{delayed.length ? "Not saved yet:" : "Saving"} {queued.length} {queued.length === 1 ? "item" : "items"}</Text>
             {delayed[0] && <Text style={text.muted}>{delayed[0].message} It is safe on this phone.</Text>}
           </View>
           {delayed.length > 0 && <Button kind="quiet" label="Try now" onPress={retryNow} />}
