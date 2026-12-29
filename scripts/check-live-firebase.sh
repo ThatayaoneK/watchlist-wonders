@@ -27,6 +27,13 @@ echo "== Hosting"
 get "https://firebasehosting.googleapis.com/v1beta1/sites/$P/channels/live" | jq -r 'if .error then "error: \(.error.status)" else "last release \(.release.releaseTime) \(.release.type)" end'
 get "https://firebasehosting.googleapis.com/v1beta1/sites/$P/domains" | jq -r 'if .error then "domains error: \(.error.status)" else (.domains // [])[] | "domain \(.domainName) \(.status)" end'
 
+echo "== Google sign-in"
+# The provider also holds a client secret, so only the public client id and the on/off state are read out.
+get "https://identitytoolkit.googleapis.com/admin/v2/projects/$P/defaultSupportedIdpConfigs/google.com" | jq -r 'if .error then "error: \(.error.status)" else "enabled=\(.enabled // false) web client id \(.clientId)" end'
+get "https://firebase.googleapis.com/v1beta1/projects/$P/androidApps" > /tmp/android.json
+jq -r 'if .error then "error: \(.error.status)" elif .apps then .apps[] | "Android app \(.packageName) \(.appId)" else "no Android app registered" end' /tmp/android.json
+jq -r '.apps[]?.name' /tmp/android.json | while read -r APP; do get "https://firebase.googleapis.com/v1beta1/$APP/sha" | jq -r '(.certificates // [])[] | "  \(.certType) \(.shaHash)"'; done
+
 echo "== Rules"
 get "https://firebaserules.googleapis.com/v1/projects/$P/releases" > /tmp/releases.json
 for R in cloud.firestore firebase.storage; do
