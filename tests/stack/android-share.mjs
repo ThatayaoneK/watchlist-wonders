@@ -28,13 +28,26 @@ async function until(what, check, seconds = 40) {
   throw new Error(`Timed out waiting for: ${what}. Last: ${last instanceof Error ? last.message : JSON.stringify(last)}`);
 }
 
-function nodes() {
+function screen() {
   shell("uiautomator dump /sdcard/ui.xml >/dev/null 2>&1");
   return [...shell("cat /sdcard/ui.xml").matchAll(/<node [^>]*>/g)].map(([node]) => {
     const value = (name) => node.match(new RegExp(` ${name}="([^"]*)"`))?.[1].replace(/&#10;/g, " ").replace(/&quot;/g, "\"").replace(/&apos;/g, "'").replace(/&amp;/g, "&") ?? "";
     const [x1, y1, x2, y2] = (value("bounds").match(/\d+/g) ?? [0, 0, 0, 0]).map(Number);
     return { text: `${value("text")} ${value("content-desc")} ${value("hint")}`, x: Math.round((x1 + x2) / 2), y: Math.round((y1 + y2) / 2) };
   });
+}
+/**
+ * What is on screen. On a slow test machine another app, such as the home screen, can stop responding and
+ * its system dialog then covers Watchmarks. That dialog is closed. One about Watchmarks is a real failure.
+ */
+function nodes() {
+  const found = screen();
+  const dialog = found.find((node) => node.text.includes("isn't responding"));
+  if (!dialog) return found;
+  if (dialog.text.includes("Watchmarks")) throw new Error("Watchmarks isn't responding");
+  const wait = found.find((node) => node.text.trim() === "Wait");
+  if (wait) { console.log(`  closed: ${dialog.text.trim()}`); shell(`input tap ${wait.x} ${wait.y}`); }
+  return [];
 }
 const see = (words, seconds) => until(`"${words}" on screen`, () => nodes().find((node) => node.text.includes(words)), seconds);
 const tap = async (words) => { const node = await see(words); shell(`input tap ${node.x} ${node.y}`); await sleep(600); };
@@ -58,7 +71,7 @@ function explain() {
   const attempt = (what, run) => { try { console.log(`  ${what}: ${run()}`); } catch (error) { console.log(`  ${what}: ${error.message}`); } };
   attempt("focus", () => shell("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'").trim());
   attempt("process", () => shell(`pidof ${APP} || echo not running`).trim());
-  attempt("screen", () => nodes().map((node) => node.text.trim()).filter(Boolean).slice(0, 40).join(" | "));
+  attempt("screen", () => screen().map((node) => node.text.trim()).filter(Boolean).slice(0, 40).join(" | "));
   attempt("crashes", () => adb("logcat", "-b", "crash", "-d", "-v", "brief").split("\n").slice(-120).join("\n"));
   attempt("why it last stopped", () => shell(`dumpsys activity exit-info ${APP} | head -40`).trim());
   attempt("starts", () => shell("logcat -d -b events,system -v brief | grep -E 'com.watchmarks.app' | head -40"));
@@ -86,9 +99,9 @@ const account = await (await fetch("http://127.0.0.1:9099/identitytoolkit.google
 })).json();
 uid = account.localId;
 assert.ok(uid, "The test account was not created");
+shell("input keyevent KEYCODE_HOME");
+await until("the home screen to settle", () => nodes().length > 0, 120);
 adb("logcat", "-b", "all", "-c");
-// A slow test machine must not cover the app with "isn't responding" dialogs of other apps.
-shell("settings put global hide_error_dialogs 1");
 const at = (path) => `https://watchmarks.invalid/${path}`;
 
 await step("Android offers Watchmarks for shared text", () => {
@@ -98,6 +111,10 @@ await step("A share that starts the app while signed out is kept", async () => {
   shell(`am force-stop ${APP}`);
   console.log(share({ text: at("signed-out"), subject: "Arrival (2016) trailer" }).trim());
   await see("Sign in to finish saving the item you shared", 90);
+});
+await step("A share while the sign-in screen is open is kept too", async () => {
+  share({ text: at("signed-out-again") });
+  await see("Sign in to finish saving the 2 items you shared");
 });
 // Every later step needs the app on screen, so there is nothing to learn from running them.
 if (process.exitCode) process.exit(1);
@@ -112,6 +129,7 @@ await step("Signing in saves it with its title", async () => {
   assert.equal(capture.raw.mapValue.fields.sharedTitle.stringValue, "Arrival (2016) trailer");
   assert.equal(capture.status.stringValue, "saved");
   assert.ok((await list(`users/${uid}/bookmarks`)).some((item) => item.media.mapValue.fields.title.stringValue === "Arrival"));
+  assert.equal((await finished(at("signed-out-again"))).length, 1);
   await see("Arrival");
 });
 await step("A share while the app is in the background is saved", async () => {
