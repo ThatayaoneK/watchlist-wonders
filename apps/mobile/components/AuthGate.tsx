@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { KeyboardAvoidingView, StyleSheet, Text } from "react-native";
 import { sendPasswordResetEmail, signInWithEmailAndPassword } from "firebase/auth";
 import ShareInbox from "../modules/share-inbox";
@@ -21,7 +21,15 @@ export function AuthGate() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const held = ShareInbox?.pending().length ?? 0;
+  const [held, setHeld] = useState(() => ShareInbox?.pending().length ?? 0);
+
+  // Something can also be shared while this screen is already open.
+  useEffect(() => {
+    const count = () => setHeld(ShareInbox?.pending().length ?? 0);
+    count();
+    const listener = ShareInbox?.addListener("onShare", count);
+    return () => listener?.remove();
+  }, []);
 
   const attempt = async (action: () => Promise<unknown>) => {
     setBusy(true); setError(null); setNotice(null);

@@ -112,6 +112,10 @@ await step("A share that starts the app while signed out is kept", async () => {
   console.log(share({ text: at("signed-out"), subject: "Arrival (2016) trailer" }).trim());
   await see("Sign in to finish saving the item you shared", 90);
 });
+await step("A share while the sign-in screen is open is kept too", async () => {
+  share({ text: at("signed-out-again") });
+  await see("Sign in to finish saving the 2 items you shared");
+});
 // Every later step needs the app on screen, so there is nothing to learn from running them.
 if (process.exitCode) process.exit(1);
 await step("Signing in saves it with its title", async () => {
@@ -125,6 +129,7 @@ await step("Signing in saves it with its title", async () => {
   assert.equal(capture.raw.mapValue.fields.sharedTitle.stringValue, "Arrival (2016) trailer");
   assert.equal(capture.status.stringValue, "saved");
   assert.ok((await list(`users/${uid}/bookmarks`)).some((item) => item.media.mapValue.fields.title.stringValue === "Arrival"));
+  assert.equal((await finished(at("signed-out-again"))).length, 1);
   await see("Arrival");
 });
 await step("A share while the app is in the background is saved", async () => {
