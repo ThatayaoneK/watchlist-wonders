@@ -13,6 +13,11 @@ jq -r 'if .error then "error: \(.error.status)" else (.functions // [])[] | [(.n
 echo "== Web address the live functions use"
 jq -r '[(.functions // [])[] | .serviceConfig.environmentVariables.APP_URL // empty] | unique | .[]' /tmp/functions.json
 
+echo "== Runtime accounts and secrets the live functions use"
+jq -r '[(.functions // [])[] | .serviceConfig.serviceAccountEmail] | unique | .[] | sub("^[0-9]+-"; "<number>-")' /tmp/functions.json
+jq -r '[(.functions // [])[] | .serviceConfig.secretEnvironmentVariables // [] | .[].secret] | group_by(.) | .[] | "\(.[0]) used by \(length)"' /tmp/functions.json
+jq -r '(.functions // [])[] | select(.state != "ACTIVE") | "\(.name|split("/")|last): \(.stateMessages // [] | map(.type) | join(","))"' /tmp/functions.json
+
 echo "== Secrets"
 for S in TMDB_API_KEY YOUTUBE_API_KEY RESEND_API_KEY; do
   echo "$S: $(get "https://secretmanager.googleapis.com/v1/projects/$P/secrets/$S/versions?filter=state:ENABLED" | jq -r 'if .error then "error \(.error.status)" else "\((.versions // []) | length) enabled version(s)" end')"
@@ -31,6 +36,8 @@ for R in cloud.firestore firebase.storage; do
     case $SET in projects/*) ;; *) echo "$R $SET"; continue;; esac
     get "https://firebaserules.googleapis.com/v1/$SET" | jq -r '.source.files[0].content' > /tmp/live.rules
     echo "$R ruleset ${SET##*/} updated $UPDATED: $(diff -wB /tmp/live.rules /tmp/main.rules | grep -c '^<') live line(s) not in main, $(diff -wB /tmp/live.rules "$F" | grep -c '^[<>]') line(s) differ from this branch"
+    MATCH=$(git log --all --format=%h -- "$F" | while read -r C; do git show "$C:$F" 2>/dev/null | diff -qwB /tmp/live.rules - >/dev/null && echo "$C" && break; done)
+    echo "  same as commit: ${MATCH:-none in the history}"
   done
 done
 
@@ -38,7 +45,8 @@ echo "== Firestore"
 get "https://firestore.googleapis.com/v1/projects/$P/databases/(default)" | jq -r 'if .error then "error: \(.error.status)" else "\(.locationId) recovery=\(.pointInTimeRecoveryEnablement) window=\(.versionRetentionPeriod)" end'
 get "https://firestore.googleapis.com/v1/projects/$P/databases/(default)/backupSchedules" | jq -r 'if .error then "backups error: \(.error.status)" else "\((.backupSchedules // []) | length) backup schedule(s)" end'
 
-echo "== What the deploy account may do"
-curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' "https://cloudresourcemanager.googleapis.com/v1/projects/$P:testIamPermissions" \
-  -d '{"permissions":["cloudfunctions.functions.create","cloudfunctions.functions.update","cloudfunctions.functions.setIamPolicy","run.services.setIamPolicy","iam.serviceAccounts.actAs","firebaserules.releases.update","datastore.indexes.create","datastore.databases.export","firebasehosting.sites.update","secretmanager.versions.get","secretmanager.secrets.setIamPolicy","cloudscheduler.jobs.create","eventarc.triggers.create","serviceusage.services.enable","resourcemanager.projects.setIamPolicy"]}' \
-  | jq -r 'if .error then "error: \(.error.status)" else (.permissions // [])[] end'
+echo "== What the deploy account may not do"
+gcloud config get-value account 2>/dev/null
+ASK='{"permissions": ["cloudfunctions.functions.create", "cloudfunctions.functions.update", "cloudfunctions.functions.delete", "cloudfunctions.functions.setIamPolicy", "cloudfunctions.functions.sourceCodeSet", "cloudfunctions.operations.get", "run.services.get", "run.services.update", "run.services.setIamPolicy", "iam.serviceAccounts.actAs", "firebaserules.rulesets.create", "firebaserules.releases.update", "firebaserules.releases.create", "datastore.indexes.create", "datastore.indexes.list", "datastore.databases.get", "datastore.databases.export", "firebasehosting.sites.update", "secretmanager.secrets.get", "secretmanager.versions.get", "secretmanager.secrets.getIamPolicy", "secretmanager.secrets.setIamPolicy", "cloudscheduler.jobs.get", "cloudscheduler.jobs.create", "cloudscheduler.jobs.update", "eventarc.triggers.create", "eventarc.triggers.get", "serviceusage.services.get", "serviceusage.services.list", "serviceusage.services.enable", "serviceusage.services.use", "artifactregistry.repositories.get", "artifactregistry.repositories.update", "cloudbuild.builds.get", "pubsub.topics.create", "firebase.projects.get", "resourcemanager.projects.get", "resourcemanager.projects.getIamPolicy", "resourcemanager.projects.setIamPolicy", "firebaseextensions.instances.list", "runtimeconfig.configs.list", "logging.logEntries.list", "storage.buckets.get"]}'
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' "https://cloudresourcemanager.googleapis.com/v1/projects/$P:testIamPermissions" -d "$ASK" > /tmp/may.json
+jq -r --argjson ask "$ASK" 'if .error then "error: \(.error.message)" else ($ask.permissions - (.permissions // []))[] end' /tmp/may.json
