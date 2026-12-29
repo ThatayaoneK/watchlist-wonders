@@ -53,6 +53,15 @@ const finished = (url, count = 1) => until(`${count} finished capture(s) of ${ur
   return found.length >= count && found;
 });
 
+/** Prints what the phone showed and logged, so a failure can be understood from the job log alone. */
+function explain() {
+  const attempt = (what, run) => { try { console.log(`  ${what}: ${run()}`); } catch (error) { console.log(`  ${what}: ${error.message}`); } };
+  attempt("focus", () => shell("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'").trim());
+  attempt("process", () => shell(`pidof ${APP} || echo not running`).trim());
+  attempt("screen", () => nodes().map((node) => node.text.trim()).filter(Boolean).slice(0, 40).join(" | "));
+  attempt("log", () => adb("logcat", "-d", "-v", "brief").split("\n").filter((line) => /ReactNative|AndroidRuntime|hermes|Expo|unknown:|DEBUG|shareinbox/i.test(line)).slice(-60).join("\n"));
+}
+
 const results = [];
 async function step(name, run) {
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
@@ -62,6 +71,7 @@ async function step(name, run) {
   } catch (error) {
     results.push(`FAIL  ${name}: ${error.message}`);
     process.exitCode = 1;
+    explain();
   }
   console.log(results.at(-1));
   writeFileSync(`${OUT}/${String(results.length).padStart(2, "0")}-${slug}.png`, execFileSync("adb", ["exec-out", "screencap", "-p"], { maxBuffer: 32e6 }));
@@ -84,6 +94,8 @@ await step("A share that starts the app while signed out is kept", async () => {
   share({ text: at("signed-out"), subject: "Arrival (2016) trailer" });
   await see("Sign in to finish saving the item you shared", 90);
 });
+// Every later step needs the app on screen, so there is nothing to learn from running them.
+if (process.exitCode) process.exit(1);
 await step("Signing in saves it with its title", async () => {
   await tap("Email");
   shell(`input text ${quote(EMAIL)}`);
