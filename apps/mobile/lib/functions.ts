@@ -1,6 +1,7 @@
 import { httpsCallable } from "firebase/functions";
 import {
   CaptureBookmarkResponseSchema,
+  withoutUndefined,
   type CaptureBookmarkRequest,
   type CaptureBookmarkResponse,
   type CaptureMatchCandidate,
@@ -11,8 +12,8 @@ import {
 } from "@watchmarks/shared/capture";
 import { functions } from "./firebase";
 
-async function call<Request, Response>(name: string, data: Request, timeout = 70_000): Promise<Response> {
-  return (await httpsCallable<Request, Response>(functions, name, { timeout })(data)).data;
+async function call<Request extends object, Response>(name: string, data: Request, timeout = 70_000): Promise<Response> {
+  return (await httpsCallable<Request, Response>(functions, name, { timeout })(withoutUndefined(data))).data;
 }
 
 export async function captureBookmark(input: CaptureBookmarkRequest): Promise<CaptureBookmarkResponse> {

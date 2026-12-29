@@ -118,6 +118,11 @@ export const CaptureBookmarkRequestSchema = z.object({
   { message: "A URL, shared text, or shared title is required." },
 );
 
+/** Firebase callables turn undefined into null, which optional fields reject. Every client sends through this. */
+export function withoutUndefined<T extends object>(value: T): T {
+  return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined)) as T;
+}
+
 export type SharePayloadResult =
   | { ok: true; request: CaptureBookmarkRequest }
   | { ok: false; reason: "empty" | "unsupported" };

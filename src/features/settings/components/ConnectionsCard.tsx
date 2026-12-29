@@ -6,8 +6,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import { getSafeErrorMessage } from "@/lib/errorMessage";
+import { auth } from "@/lib/firebase";
 import { queryKeys } from "@/lib/queryKeys";
-import { createSocialLinkCode, disconnectSocialAccount, getSocialStatus } from "@/services/functions";
+import { createSocialLinkCode, disconnectSocialAccount, getSocialStatus, startSocialConnection } from "@/services/functions";
 import type { SocialLinkCodeResponse, SocialPlatform } from "@watchmarks/shared/capture";
 
 const NAMES: Record<SocialPlatform, string> = { instagram: "Instagram", facebook: "Facebook" };
@@ -19,6 +20,8 @@ export function ConnectionsCard() {
   const status = useQuery({ queryKey: queryKeys.social, queryFn: getSocialStatus, retry: 1, refetchInterval: code ? 5000 : false });
   const onError = (error: unknown) => toast({ title: "That didn't work", description: getSafeErrorMessage(error, "Please try again."), variant: "destructive" });
   const connect = useMutation({ mutationFn: async (platform: SocialPlatform) => ({ ...await createSocialLinkCode(platform), platform }), onSuccess: setCode, onError });
+  const admin = useQuery({ queryKey: ["is-admin", auth.currentUser?.uid], queryFn: async () => (await auth.currentUser?.getIdTokenResult())?.claims.admin === true });
+  const setUp = useMutation({ mutationFn: startSocialConnection, onSuccess: ({ url }) => window.location.assign(url), onError });
   const disconnect = useMutation({ mutationFn: disconnectSocialAccount, onSuccess: () => client.invalidateQueries({ queryKey: queryKeys.social }), onError });
 
   return (
@@ -43,7 +46,8 @@ export function ConnectionsCard() {
                   </div>
                   {item.linked
                     ? <Button size="sm" variant="outline" disabled={disconnect.isPending} onClick={() => { setCode(null); disconnect.mutate(item.platform); }}>Disconnect</Button>
-                    : item.available && <Button size="sm" disabled={connect.isPending} onClick={() => connect.mutate(item.platform)}>{waiting ? "New code" : "Connect"}</Button>}
+                    : !item.available ? admin.data && <Button size="sm" variant="outline" disabled={setUp.isPending} onClick={() => setUp.mutate(item.platform)}>Set up</Button>
+                    : <Button size="sm" disabled={connect.isPending} onClick={() => connect.mutate(item.platform)}>{waiting ? "New code" : "Connect"}</Button>}
                 </div>
                 {waiting && code && (
                   <div className="rounded-lg border border-border bg-muted/30 p-4 text-sm" role="status">

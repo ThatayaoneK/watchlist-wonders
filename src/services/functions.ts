@@ -1,5 +1,6 @@
 import { httpsCallable } from "firebase/functions";
 import { fbFunctions } from "@/lib/firebase";
+import { withoutUndefined } from "@watchmarks/shared/capture";
 import type {
   CaptureMatchCandidate, RetryExtractionResponse, SelectTitleResponse, SocialLinkCodeResponse, SocialPlatform,
   SocialStatusResponse, TitleSearchRequest, TitleSearchResponse,
@@ -15,8 +16,8 @@ export async function enrichUrl(url: string): Promise<EnrichResponse> {
   return result.data as EnrichResponse;
 }
 
-async function call<Request, Response>(name: string, data: Request): Promise<Response> {
-  return (await httpsCallable<Request, Response>(fbFunctions, name)(data)).data;
+async function call<Request extends object, Response>(name: string, data: Request): Promise<Response> {
+  return (await httpsCallable<Request, Response>(fbFunctions, name)(withoutUndefined(data))).data;
 }
 
 export function selectResolutionCandidate(
@@ -43,6 +44,8 @@ export async function searchTitles(query: string): Promise<CaptureMatchCandidate
 
 export const getSocialStatus = (): Promise<SocialStatusResponse> => call("getSocialStatus", {});
 export const createSocialLinkCode = (platform: SocialPlatform): Promise<SocialLinkCodeResponse> => call("createSocialLinkCode", { platform });
+/** Admins only. Returns the Meta sign-in page for the Watchmarks account itself. */
+export const startSocialConnection = (platform: SocialPlatform): Promise<{ url: string }> => call("startSocialConnection", { platform });
 export const disconnectSocialAccount = (platform: SocialPlatform): Promise<{ ok: true }> => call("disconnectSocialAccount", { platform });
 
 export interface SearchBookmarksResponse {

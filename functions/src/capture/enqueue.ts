@@ -3,6 +3,7 @@ import { getFirestore, Timestamp } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/v2/https";
 import {
   CaptureBookmarkResponseSchema,
+  withoutUndefined,
   type CaptureBookmarkRequest,
   type CaptureBookmarkResponse,
   type SocialCaptureSurface,
@@ -40,7 +41,7 @@ export interface CaptureJob {
  */
 export async function enqueueCapture(uid: string, input: CaptureJobRequest, origin: CaptureOrigin | null = null): Promise<CaptureBookmarkResponse> {
   // Firestore rejects undefined values.
-  const request = Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined)) as CaptureJobRequest;
+  const request = withoutUndefined(input);
   const captureId = request.requestId;
   const db = getFirestore();
   const captureRef = db.doc(`users/${uid}/captures/${captureId}`);

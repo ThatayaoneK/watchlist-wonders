@@ -3,6 +3,7 @@ import { doc, onSnapshot } from "firebase/firestore";
 import { auth, db, fbFunctions } from "@/lib/firebase";
 import {
   CaptureBookmarkResponseSchema,
+  withoutUndefined,
   type CaptureBookmarkRequest,
   type CaptureBookmarkResponse,
   type CaptureShareRequest,
@@ -18,7 +19,7 @@ export async function captureShare(input: CaptureShareRequest): Promise<CaptureS
 
 export async function captureBookmark(input: CaptureBookmarkRequest): Promise<CaptureBookmarkResponse> {
   const callable = httpsCallable<CaptureBookmarkRequest, CaptureBookmarkResponse>(fbFunctions, "captureBookmark");
-  return CaptureBookmarkResponseSchema.parse((await callable(input)).data);
+  return CaptureBookmarkResponseSchema.parse((await callable(withoutUndefined(input))).data);
 }
 
 export function waitForCaptureResult(captureId: string, timeoutMs = 45_000): Promise<CaptureBookmarkResponse> {
@@ -59,5 +60,5 @@ export async function captureAndWait(input: CaptureBookmarkRequest, expectedUid 
 
 export async function confirmCaptureCandidate(input: ConfirmCaptureCandidateRequest) {
   const callable = httpsCallable<ConfirmCaptureCandidateRequest, CaptureBookmarkResponse>(fbFunctions, "confirmCandidate");
-  return CaptureBookmarkResponseSchema.parse((await callable(input)).data);
+  return CaptureBookmarkResponseSchema.parse((await callable(withoutUndefined(input))).data);
 }

@@ -32,9 +32,9 @@ export const FEATURES = {
   /** Vault (private/hidden bookmarks) */
   vault: false,
   /** Bookmark import */
-  importBookmarks: false,
+  importBookmarks: true,
   /** Real-time notification system */
-  notifications: false,
+  notifications: true,
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;

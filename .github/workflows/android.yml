@@ -1,0 +1,130 @@
+name: Android
+
+on:
+  pull_request:
+    paths:
+      - "apps/mobile/**"
+      - "packages/shared/**"
+      - "functions/**"
+      - "tests/stack/**"
+      - "scripts/start-test-backend.sh"
+      - "package-lock.json"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  share-test:
+    name: Share into the app on an Android emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # The test build talks only to the local Firebase emulators.
+      FIREBASE_API_KEY: fake-api-key-for-ci
+      FIREBASE_AUTH_DOMAIN: demo-watchmarks.firebaseapp.com
+      FIREBASE_PROJECT_ID: demo-watchmarks
+      FIREBASE_STORAGE_BUCKET: demo-watchmarks.appspot.com
+      FIREBASE_MESSAGING_SENDER_ID: "1234567890"
+      FIREBASE_APP_ID: "1:1234567890:web:ci"
+      FIREBASE_EMULATOR_HOST: 10.0.2.2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - run: npm ci
+      - run: npm run build:shared
+      - run: npm --workspace apps/mobile run typecheck
+      - name: Build the test app
+        working-directory: apps/mobile
+        run: |
+          npx expo prebuild --platform android --no-install
+          cd android && ./gradlew assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon --console=plain
+      - name: Start the test backend
+        run: |
+          nohup ./scripts/start-test-backend.sh > backend.log 2>&1 &
+          for i in $(seq 120); do grep -q "All emulators ready" backend.log && exit 0; sleep 2; done
+          cat backend.log; exit 1
+      - name: Allow hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Share into the app
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: |
+            adb install -r apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+            node tests/stack/android-share.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-share-test
+          path: |
+            share-test
+            backend.log
+
+  apk:
+    name: Installable APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+      VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+      VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+      VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+      VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+      VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+      ANDROID_VERSION_CODE: ${{ github.run_number }}
+    steps:
+      - name: Check the Firebase settings
+        id: settings
+        run: |
+          if [ -n "$VITE_FIREBASE_API_KEY" ] && [ -n "$VITE_FIREBASE_APP_ID" ] && [ -n "$VITE_FIREBASE_PROJECT_ID" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::No APK was built, because the VITE_FIREBASE_* repository secrets are not set. See docs/android.md."
+          fi
+      - uses: actions/checkout@v4
+        if: steps.settings.outputs.ready == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.settings.outputs.ready == 'true'
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: steps.settings.outputs.ready == 'true'
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.settings.outputs.ready == 'true'
+      - name: Build
+        if: steps.settings.outputs.ready == 'true'
+        run: |
+          npm ci
+          npm run build:shared
+          cd apps/mobile
+          npx expo prebuild --platform android --no-install
+          cd android && ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a --no-daemon --console=plain
+      - uses: actions/upload-artifact@v4
+        if: steps.settings.outputs.ready == 'true'
+        with:
+          name: watchmarks-apk
+          path: apps/mobile/android/app/build/outputs/apk/release/app-release.apk

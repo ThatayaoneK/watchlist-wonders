@@ -84,7 +84,7 @@ export default function Import() {
 
   return (
     <div className="min-h-full bg-background">
-      <div className="max-w-2xl mx-auto px-4 py-8 space-y-6">
+      <div className="max-w-2xl mx-auto px-4 pb-24 pt-24 space-y-6">
 
         {/* Header */}
         <div className="flex items-center gap-3">

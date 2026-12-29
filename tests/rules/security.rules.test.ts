@@ -392,6 +392,27 @@ describe("collections, enriched captures and preferences", () => {
     await assertFails(testEnv.authenticatedContext(ALICE).firestore().doc(`users/${ALICE}/bookmarks/forged`).set(captured()));
   });
 
+  it("accepts every edit on an item the server has filled in completely", async () => {
+    const full = captured();
+    await seed(`users/${ALICE}/bookmarks/full`, {
+      ...full,
+      source: { ...full.source, originalUrl: "https://www.tiktok.com/@a/video/1", canonicalUrl: "https://www.themoviedb.org/movie/1", captureId: "c1" },
+      media: { ...full.media, posterUrl: "https://image.tmdb.org/a.jpg", backdropUrl: "https://image.tmdb.org/b.jpg", releaseYear: 2016, runtimeMinutes: 116, imdbId: "tt1" },
+      resolution: { status: "matched", provider: "tmdb", externalId: "1", confidence: 0.95, version: 2, candidates: [{ tmdbId: 1, title: "Arrival", mediaType: "movie" }], selectedBy: "auto" },
+      intelligence: { autoTags: ["social"], embeddingRef: null, fingerprint: null, clusterId: null, importanceScore: 0.4, pendingClusterAssignment: true, pipelineVersion: 1, lastViewedAt: new Date(), viewCount: 3 },
+    });
+    const ref = testEnv.authenticatedContext(ALICE).firestore().doc(`users/${ALICE}/bookmarks/full`);
+    await assertSucceeds(ref.update({
+      "library.collectionIds": ["one", "two"], "library.state": "watched", "library.rating": 5, "library.notes": "n", "library.review": "r", "library.tags": ["a"],
+      "library.watchedAt": new Date(), "library.progressPercent": 100, "library.queueState": "completed", "visibility.isVaulted": true, "media.title": "Mine", updatedAt: new Date(),
+    }));
+    await assertFails(ref.update({ "library.rating": 9, updatedAt: new Date() }));
+    await assertFails(ref.update({ "library.unknown": 1, updatedAt: new Date() }));
+    await assertFails(ref.update({ "intelligence.viewCount": 99, updatedAt: new Date() }));
+    await assertFails(ref.update({ ownerId: BOB, updatedAt: new Date() }));
+    await assertFails(testEnv.authenticatedContext(BOB).firestore().doc(`users/${ALICE}/bookmarks/full`).update({ "library.rating": 1, updatedAt: new Date() }));
+  });
+
   it("keeps collections private and valid", async () => {
     const path = `users/${ALICE}/bookmarkCollections/one`;
     const now = "2026-12-29T00:00:00.000Z";
