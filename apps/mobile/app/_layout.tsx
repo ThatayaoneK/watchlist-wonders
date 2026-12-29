@@ -6,7 +6,7 @@ import { Archivo_700Bold } from "@expo-google-fonts/archivo/700Bold";
 import { Archivo_800ExtraBold } from "@expo-google-fonts/archivo/800ExtraBold";
 import Feather from "@expo/vector-icons/Feather";
 import { useFonts } from "expo-font";
-import { Stack, useSegments } from "expo-router";
+import { Stack, useSegments, type ErrorBoundaryProps } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -15,8 +15,19 @@ import { AuthGate } from "../components/AuthGate";
 import { CaptureNotices } from "../components/CaptureNotices";
 import { CaptureProvider } from "../components/CaptureProvider";
 import { LibraryProvider } from "../components/LibraryProvider";
+import { Message } from "../components/ui";
 import { auth } from "../lib/firebase";
 import { color, font } from "../lib/theme";
+
+/** Without this, an error while drawing any screen closes the whole app. */
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  return (
+    <View style={{ flex: 1, backgroundColor: color.background }}>
+      <Message title="Something went wrong" detail={`Nothing you saved is lost. If this keeps happening, send a screenshot of this: ${error.message.slice(0, 300)}`}
+        action={{ label: "Try again", onPress: () => void retry() }} />
+    </View>
+  );
+}
 
 export default function RootLayout() {
   const [user, setUser] = useState<User | null | undefined>(undefined);
