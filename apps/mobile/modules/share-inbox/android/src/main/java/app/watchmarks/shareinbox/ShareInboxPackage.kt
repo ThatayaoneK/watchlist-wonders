@@ -9,9 +9,10 @@ import expo.modules.core.interfaces.ReactActivityLifecycleListener
 
 class ShareInboxPackage : Package {
   override fun createReactActivityLifecycleListeners(activityContext: Context): List<ReactActivityLifecycleListener> =
-    listOf(ShareInboxListener(activityContext.applicationContext))
+    listOf(ShareInboxListener(activityContext))
 }
 
+/** Expo creates this while the activity is still being constructed, so [context] can only be used once a share arrives. */
 private class ShareInboxListener(private val context: Context) : ReactActivityLifecycleListener {
   /** The app was not running. */
   override fun onCreate(activity: Activity?, savedInstanceState: Bundle?) {
