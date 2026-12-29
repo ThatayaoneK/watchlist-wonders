@@ -5,6 +5,7 @@ import type { DigestPreferences } from "@watchmarks/shared/database";
 import { Button, Chip, Message, Section, text } from "../components/ui";
 import { forgetPushToken, loadDigest, registerForPush, saveDigest } from "../lib/digest";
 import { auth } from "../lib/firebase";
+import { forgetGoogleAccount } from "../lib/googleSignIn";
 import { color, space } from "../lib/theme";
 
 const hourLabel = (hour: number) => new Date(2000, 0, 1, hour).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -34,7 +35,7 @@ export default function SettingsScreen() {
   const leave = async () => {
     setLeaving(true);
     // Signing out must work without a connection too.
-    await Promise.race([forgetPushToken().catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 3_000))]);
+    await Promise.race([Promise.allSettled([forgetPushToken(), forgetGoogleAccount()]), new Promise((resolve) => setTimeout(resolve, 3_000))]);
     await signOut(auth);
   };
 

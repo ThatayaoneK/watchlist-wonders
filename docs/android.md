@@ -13,6 +13,7 @@
 | --- | --- |
 | `FIREBASE_API_KEY`, `FIREBASE_AUTH_DOMAIN`, `FIREBASE_PROJECT_ID`, `FIREBASE_STORAGE_BUCKET`, `FIREBASE_MESSAGING_SENDER_ID`, `FIREBASE_APP_ID` | Every build. The `VITE_` names used by the web app also work. |
 | `GOOGLE_SERVICES_JSON` | Push notifications only. Path to `google-services.json` for the Android app `com.watchmarks.app` in Firebase. |
+| `GOOGLE_WEB_CLIENT_ID` | Google sign-in with another Firebase project. The default is the web client of `watch-wonders`. |
 
 These identify the Firebase project and are not secret. Never add a TMDB, YouTube or Meta key here.
 
@@ -31,11 +32,27 @@ EAS prints a link and a QR code for the APK.
 
 **With GitHub Actions.** The Android workflow builds `watchmarks-apk` when the `VITE_FIREBASE_*` repository secrets are set. It is signed with the public Android debug key, so use it only for testing. Android refuses to update an app with one signed differently: uninstall this one before installing an EAS build.
 
+## Turn on Google sign-in
+
+Google only answers apps it knows, by package name and signing key. This is done once for each key, in the Firebase console, and needs no new build:
+
+1. Open Project settings > General > Your apps and add an Android app with the package name `com.watchmarks.app`. Skip the steps about `google-services.json` and code.
+2. Under that app, choose Add fingerprint and paste the SHA-1 of the key that signed the APK.
+
+| APK from | SHA-1 |
+| --- | --- |
+| GitHub Actions | Shown in the job "Installable APK", step "Show the signing fingerprint that Google sign-in needs". |
+| EAS | Run `npx eas-cli credentials --platform android` in `apps/mobile`. |
+
+The GitHub key is the public Android debug key, which anyone can sign with. Remove its fingerprint once you use EAS builds. Until a key is registered, the button says that Google sign-in isn't set up and email sign-in keeps working.
+
+`modules/google-sign-in` asks Android's Credential Manager for a Google ID token, and Firebase opens the same account as on the web. The emulator has no Google Play services, so the automatic test covers only the failure message.
+
 ## Install on the Galaxy A34
 
 1. Open the APK link on the phone and download the file.
 2. Open it. If Samsung blocks it, allow your browser under Settings > Security and privacy > Install unknown apps. Auto Blocker must also be off while you install.
-3. Open Watchmarks and sign in with email and password. Google sign-in is not in the app yet; "Set or reset my password" adds a password to the same account.
+3. Open Watchmarks and sign in the way you do on the web: with Google, or with email and password.
 
 ## Check it on the phone
 
