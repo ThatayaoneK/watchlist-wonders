@@ -41,6 +41,8 @@ const config: ExpoConfig = {
     ...Object.fromEntries([
       "FIREBASE_API_KEY", "FIREBASE_AUTH_DOMAIN", "FIREBASE_PROJECT_ID", "FIREBASE_STORAGE_BUCKET", "FIREBASE_MESSAGING_SENDER_ID", "FIREBASE_APP_ID",
     ].map((name) => [name, setting(name)])),
+    // Public, like the values above. It is the web client of the watch-wonders project, as Firebase requires on Android too.
+    GOOGLE_WEB_CLIENT_ID: setting("GOOGLE_WEB_CLIENT_ID") || "550153214990-6gfovmspcte7j0d85i72n8k9tbigqnfj.apps.googleusercontent.com",
     FIREBASE_EMULATOR_HOST: process.env.FIREBASE_EMULATOR_HOST,
     eas: { projectId: "66eecb19-193f-4658-96bc-7eeb5b39af22" },
   },

@@ -116,6 +116,12 @@ await step("A share while the sign-in screen is open is kept too", async () => {
   share({ text: at("signed-out-again") });
   await see("Sign in to finish saving the 2 items you shared");
 });
+// The emulator has no Google Play services, so this covers the failure only. A real sign-in needs a phone.
+await step("Google sign-in without Google Play services explains itself", async () => {
+  await tap("Continue with Google");
+  await see("Google sign-in isn't available on this phone");
+  await see("Sign in to finish saving the 2 items you shared");
+});
 // Every later step needs the app on screen, so there is nothing to learn from running them.
 if (process.exitCode) process.exit(1);
 await step("Signing in saves it with its title", async () => {

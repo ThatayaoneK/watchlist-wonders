@@ -3,15 +3,17 @@ import { KeyboardAvoidingView, StyleSheet, Text } from "react-native";
 import { sendPasswordResetEmail, signInWithEmailAndPassword } from "firebase/auth";
 import ShareInbox from "../modules/share-inbox";
 import { auth } from "../lib/firebase";
+import { canUseGoogle, GOOGLE_MESSAGES, signInWithGoogle } from "../lib/googleSignIn";
 import { color, space } from "../lib/theme";
 import { Button, Field, text } from "./ui";
 
 const MESSAGES: Record<string, string> = {
-  "auth/invalid-credential": "That email and password don't match. If you usually sign in with Google, use the link below to set a password.",
+  "auth/invalid-credential": "That email and password don't match. If you usually sign in with Google, use Continue with Google.",
   "auth/user-not-found": "There is no account with that email.",
   "auth/wrong-password": "That password is not right.",
   "auth/too-many-requests": "Too many attempts. Please wait a few minutes.",
   "auth/invalid-email": "That email address is not valid.",
+  "auth/user-disabled": "This account has been turned off.",
   "auth/network-request-failed": "No connection. Check your internet and try again.",
 };
 
@@ -31,16 +33,17 @@ export function AuthGate() {
     return () => listener?.remove();
   }, []);
 
-  const attempt = async (action: () => Promise<unknown>) => {
+  const attempt = async (action: () => Promise<unknown>, messages = MESSAGES) => {
     setBusy(true); setError(null); setNotice(null);
     try { await action(); } catch (cause) {
-      setError(MESSAGES[String((cause as { code?: unknown }).code)] ?? "Something went wrong. Please try again.");
+      setError(messages[String((cause as { code?: unknown }).code)] ?? "Something went wrong. Please try again.");
     } finally { setBusy(false); }
   };
   const signIn = () => {
     if (!email.trim() || !password) return setError("Enter your email and password.");
     void attempt(() => signInWithEmailAndPassword(auth, email.trim(), password));
   };
+  const withGoogle = () => void attempt(signInWithGoogle, { ...MESSAGES, ...GOOGLE_MESSAGES });
   const reset = () => {
     if (!email.trim()) return setError("Enter your email first.");
     void attempt(async () => {
@@ -60,6 +63,7 @@ export function AuthGate() {
       {error && <Text accessibilityLiveRegion="polite" style={text.error}>{error}</Text>}
       {notice && <Text accessibilityLiveRegion="polite" style={text.body}>{notice}</Text>}
       <Button kind="primary" label="Sign in" busy={busy} onPress={signIn} />
+      {canUseGoogle && <Button label="Continue with Google" disabled={busy} onPress={withGoogle} />}
       <Button kind="quiet" label="Set or reset my password" disabled={busy} onPress={reset} />
     </KeyboardAvoidingView>
   );
