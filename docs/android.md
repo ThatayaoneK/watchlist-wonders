@@ -21,7 +21,7 @@ These identify the Firebase project and are not secret. Never add a TMDB, YouTub
 **With EAS (preferred).** Add the six Firebase variables to the project's `preview` environment on expo.dev, then:
 
 ```bash
-npm ci && npm run build:shared
+npm ci
 cd apps/mobile
 npx eas-cli login
 npx eas-cli build --platform android --profile preview

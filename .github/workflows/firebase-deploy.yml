@@ -78,7 +78,10 @@ jobs:
       # --force accepts automatic retries for background functions. It also deletes live functions that
       # are no longer in the code; compare with the deploy-check list first.
       - name: Backend functions
-        run: npx firebase deploy --project "$PROJECT" --non-interactive --force --only functions
+        run: |
+          npm run stage:functions
+          npm install --prefix .firebase/functions-stage --omit=dev --ignore-scripts --no-audit --no-fund
+          npx firebase deploy --project "$PROJECT" --non-interactive --force --only functions
       - name: Database and file rules
         run: npx firebase deploy --project "$PROJECT" --non-interactive --only firestore:rules,storage
       - name: Website
