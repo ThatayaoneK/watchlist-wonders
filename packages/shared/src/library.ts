@@ -40,7 +40,8 @@ export function isUnresolvedBookmark(bookmark: Bookmark): boolean {
 export function canLookUp(bookmark: Bookmark): boolean {
   if (isUnresolvedBookmark(bookmark)) return true;
   const { metadata } = bookmark;
-  return Boolean(metadata?.tmdb_id) && metadata?.resolution_selected_by !== "manual" && !bookmarkGenres(bookmark).length && !metadata?.overview;
+  return Boolean(metadata?.tmdb_id) && metadata?.resolution_selected_by !== "manual"
+    && !(Number(metadata?.resolution_version) >= 2) && (!bookmarkGenres(bookmark).length || !metadata?.overview);
 }
 
 export interface LookupProgress { done: number; total: number; found: number; toChoose: number }

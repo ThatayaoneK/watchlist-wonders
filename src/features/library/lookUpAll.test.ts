@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { lookUpAll, lookupSummary } from "@watchmarks/shared/library";
+import { normalizeBookmark } from "@watchmarks/shared/bookmarkNormalizer";
+import { canLookUp, lookUpAll, lookupSummary } from "@watchmarks/shared/library";
 
 const failure = (code: string, message = code) => Object.assign(new Error(message), { code: `functions/${code}` });
 
@@ -25,5 +26,15 @@ describe("lookUpAll", () => {
       await expect(lookUpAll(["a", "b", "c", "d", "e"], lookUp, () => undefined)).rejects.toMatchObject({ code: `functions/${code}` });
       expect(lookUp.mock.calls.length).toBeLessThanOrEqual(2);
     }
+  });
+});
+
+describe("canLookUp", () => {
+  const item = (metadata: Record<string, unknown>) => normalizeBookmark("a", { title: "Dune", metadata: { tmdb_id: 438631, ...metadata } });
+  it("offers a matched older item that lacks genres or a description", () => {
+    expect(canLookUp(item({ genres: ["Drama"] }))).toBe(true);
+    expect(canLookUp(item({ overview: "A planet." }))).toBe(true);
+    expect(canLookUp(item({ genres: ["Drama"], overview: "A planet." }))).toBe(false);
+    expect(canLookUp(item({ genres: ["Drama"], resolution_version: 2 }))).toBe(false);
   });
 });

@@ -194,6 +194,8 @@ function normalizeBookmarkV2(id: string, raw: unknown): Bookmark {
       ? "unresolved"
       : data.resolution.status,
     resolution_confidence: data.resolution.confidence ?? undefined,
+    // From 2 on, the link has been read by the capture engine.
+    resolution_version: data.resolution.version,
     resolution_requires_selection: data.resolution.status === "needs_selection",
     resolution_selected_by: data.resolution.selectedBy ?? undefined,
     match_candidates: data.resolution.candidates ?? [],

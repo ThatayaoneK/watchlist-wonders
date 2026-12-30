@@ -147,6 +147,18 @@ describe("choosing and correcting a title", () => {
     expect(await bookmarks()).toHaveLength(2);
   });
 
+  it("keeps a found title on retry, and offers several possible titles for review", async () => {
+    const { bookmarkId } = await finishCapture(job(share("https://example.com/k")), returns("matched", [title(60)])) as { bookmarkId: string };
+    expect(await retryBookmark(uid, bookmarkId, returns("unresolved"))).toMatchObject({ status: "matched" });
+    const review = await retryBookmark(uid, bookmarkId, returns("needs_selection", [title(61, "A", 0.8), title(62, "B", 0.7)]));
+    expect(review).toMatchObject({ status: "needs_selection" });
+    expect(review.candidates.map((item) => item.tmdbId)).toEqual([61, 62]);
+    const [saved] = await bookmarks();
+    expect(saved.get("media.title")).toBe("Title 60");
+    expect(saved.get("resolution.status")).toBe("matched");
+    expect(saved.get("resolution.candidates")).toHaveLength(2);
+  });
+
   it("identifies an unresolved save on retry without losing earlier details", async () => {
     const first = await finishCapture(job(share("https://example.com/n")), returns("unresolved")) as { bookmarkId: string };
     const blank: Extract = async (input) => {
