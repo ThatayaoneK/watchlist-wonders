@@ -193,7 +193,7 @@ async function fillDetails(uid: string, bookmarkId: string, value: DocumentData,
 }
 
 const lacksDetails = (value: DocumentData): boolean =>
-  matchedKey(value) !== null && !value.media?.genres?.length && !value.source?.captureId && !(value.resolution.version >= LOOKUP_VERSION);
+  matchedKey(value) !== null && (!value.media?.genres?.length || !value.media?.description) && !value.source?.captureId && !(value.resolution.version >= LOOKUP_VERSION);
 
 /** Looks up an item that was saved before the capture engine existed. Returns false when there is nothing to do. */
 export async function lookUpOldBookmark(uid: string, bookmarkId: string, data: DocumentData, extract: Extract = runExtraction, client?: TmdbClient): Promise<boolean> {
@@ -235,6 +235,8 @@ export async function retryBookmark(uid: string, bookmarkId: string, extract: Ex
     if (!value) throw new HttpsError("not-found", "Bookmark not found.");
     if (value.resolution?.selectedBy === "user") return { status: "confirmed" as const, candidates: parseCandidates(value.resolution.candidates) };
     const previous = matchedKey(value);
+    // A link that can't be read now says nothing against the title found earlier.
+    if (previous && !match) return { status: "matched" as const, candidates: parseCandidates(value.resolution.candidates) };
     const taken = key ? await readIdentityOwner(tx, db, uid, [key]) : null;
     // Another saved item already is this title, so ask instead of making a silent duplicate.
     const conflict = Boolean(taken && taken !== bookmarkId);

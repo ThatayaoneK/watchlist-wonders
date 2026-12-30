@@ -8,8 +8,11 @@ import { queryKeys } from "@/lib/queryKeys";
 import { bookmarkService } from "@/services/bookmarks";
 import { retryExtraction } from "@/services/functions";
 
-/** Reads the links of older items again, to add the titles, genres and posters they are missing. */
-export function FindDetails() {
+/**
+ * Reads the links of older items again, to add the titles, genres and posters they are missing.
+ * `known` is false while only items that are not loaded yet could need it.
+ */
+export function FindDetails({ known }: { known: boolean }) {
   const client = useQueryClient();
   const [progress, setProgress] = useState<LookupProgress | null>(null);
   const [busy, setBusy] = useState(false);
@@ -19,7 +22,7 @@ export function FindDetails() {
     setBusy(true); setMessage(null); setProgress(null);
     try {
       const ids = (await bookmarkService.getAllBookmarksPaginated()).filter(canLookUp).map((item) => item.id);
-      setMessage(lookupSummary(await lookUpAll(ids, retryExtraction, setProgress)));
+      setMessage(!ids.length ? "Nothing is missing." : lookupSummary(await lookUpAll(ids, retryExtraction, setProgress)));
     } catch (error) {
       setMessage(getSafeErrorMessage(error, "The lookup service didn't answer. Nothing was changed. Please try again later."));
     } finally {
@@ -32,7 +35,7 @@ export function FindDetails() {
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-white/10 bg-white/[0.03] p-4">
       <div className="min-w-0 flex-1 basis-60">
-        <p className="font-medium">Some items are missing a title or genres</p>
+        <p className="font-medium">{known ? "Some items are missing a title or genres" : "Check your whole library for missing details"}</p>
         <p className="text-sm text-white/55" role="status">
           {busy ? progress ? `Checked ${progress.done} of ${progress.total}. Keep this page open.` : "Starting" : message ?? "Watchmarks can read their links again and fill in what it finds."}
         </p>

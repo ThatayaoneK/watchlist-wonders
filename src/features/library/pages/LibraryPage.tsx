@@ -46,7 +46,7 @@ export default function LibraryPage() {
             <Button asChild variant="outline"><Link to="/search"><Search className="mr-2 h-4 w-4" />Search</Link></Button>
           </div>
         </div>
-        {uniqueBookmarks.some(canLookUp) && <FindDetails />}
+        {(uniqueBookmarks.some(canLookUp) || query.hasNextPage) && <FindDetails known={uniqueBookmarks.some(canLookUp)} />}
         <LibraryRail title="Continue Watching" bookmarks={groups.continueWatching} />
         <LibraryRail title="Recently Saved" bookmarks={groups.recentlySaved} />
         {groups.savedByGenreOrMood.map((group) => <LibraryRail key={group.title} title={group.title} bookmarks={group.bookmarks} />)}
