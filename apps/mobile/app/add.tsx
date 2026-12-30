@@ -23,7 +23,8 @@ export default function AddScreen() {
     setBusy(true);
     try {
       await save(input, collection);
-      router.back();
+      // Always the whole library, where the new item appears, and not the collection or tab Add was opened from.
+      router.dismissTo({ pathname: "/", params: { collection: undefined } });
     } catch (cause) { setError(errorText(cause)); setBusy(false); }
   };
 

@@ -1,0 +1,45 @@
+import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Loader2, RefreshCw } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { canLookUp, lookUpAll, lookupSummary, type LookupProgress } from "@watchmarks/shared/library";
+import { getSafeErrorMessage } from "@/lib/errorMessage";
+import { queryKeys } from "@/lib/queryKeys";
+import { bookmarkService } from "@/services/bookmarks";
+import { retryExtraction } from "@/services/functions";
+
+/** Reads the links of older items again, to add the titles, genres and posters they are missing. */
+export function FindDetails() {
+  const client = useQueryClient();
+  const [progress, setProgress] = useState<LookupProgress | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const run = async () => {
+    setBusy(true); setMessage(null); setProgress(null);
+    try {
+      const ids = (await bookmarkService.getAllBookmarksPaginated()).filter(canLookUp).map((item) => item.id);
+      setMessage(lookupSummary(await lookUpAll(ids, retryExtraction, setProgress)));
+    } catch (error) {
+      setMessage(getSafeErrorMessage(error, "The lookup service didn't answer. Nothing was changed. Please try again later."));
+    } finally {
+      setBusy(false);
+      await client.invalidateQueries({ queryKey: queryKeys.bookmarks.all });
+      await client.invalidateQueries({ queryKey: ["bookmark"] });
+    }
+  };
+
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-white/10 bg-white/[0.03] p-4">
+      <div className="min-w-0 flex-1 basis-60">
+        <p className="font-medium">Some items are missing a title or genres</p>
+        <p className="text-sm text-white/55" role="status">
+          {busy ? progress ? `Checked ${progress.done} of ${progress.total}. Keep this page open.` : "Starting" : message ?? "Watchmarks can read their links again and fill in what it finds."}
+        </p>
+      </div>
+      <Button variant="outline" onClick={() => void run()} disabled={busy}>
+        {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}Find missing details
+      </Button>
+    </div>
+  );
+}

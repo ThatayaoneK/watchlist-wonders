@@ -4,6 +4,7 @@ const Module = require("node:module");
 const titles = [
   { id: 329865, media_type: "movie", title: "Arrival", original_title: "Arrival", release_date: "2016-11-10", popularity: 60, vote_count: 18000, vote_average: 7.6, overview: "A linguist works with the military to communicate with visitors.", genre_ids: [18, 878], poster_path: null, backdrop_path: null, imdb_id: "tt2543164", runtime: 116 },
   { id: 438631, media_type: "movie", title: "Dune", original_title: "Dune", release_date: "2021-09-15", popularity: 90, vote_count: 12000, vote_average: 7.8, overview: "Paul Atreides travels to a dangerous planet.", genre_ids: [878, 12], poster_path: null, backdrop_path: null, imdb_id: "tt1160419", runtime: 155 },
+  { id: 949, media_type: "movie", title: "Heat", original_title: "Heat", release_date: "1995-12-15", popularity: 60, vote_count: 7000, vote_average: 7.9, overview: "A detective follows a crew of thieves.", genre_ids: [80, 18], poster_path: null, backdrop_path: null, imdb_id: "tt0113277", runtime: 170 },
 ];
 /** Null for any other host, which is then fetched normally. */
 function answer(value) {

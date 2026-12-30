@@ -36,6 +36,58 @@ export function isUnresolvedBookmark(bookmark: Bookmark): boolean {
     || ["unresolved", "needs_selection", "pending", "failed"].includes(String(metadata?.resolution_status));
 }
 
+/** True when reading the link again could add a title, genres or a description. */
+export function canLookUp(bookmark: Bookmark): boolean {
+  if (isUnresolvedBookmark(bookmark)) return true;
+  const { metadata } = bookmark;
+  return Boolean(metadata?.tmdb_id) && metadata?.resolution_selected_by !== "manual" && !bookmarkGenres(bookmark).length && !metadata?.overview;
+}
+
+export interface LookupProgress { done: number; total: number; found: number; toChoose: number }
+
+/** An error that would repeat for every item, such as no connection or a lookup service that is not live. */
+function stopsLookup(error: unknown, done: number): boolean {
+  const { code = "", message = "" } = (error ?? {}) as { code?: string; message?: string };
+  const name = code.replace("functions/", "");
+  if (name === "failed-precondition" || name === "invalid-argument") return false;
+  // The server names the missing item. A missing function gives only the code.
+  if (name === "not-found") return !message.includes(" ");
+  return name !== "internal" || done === 0;
+}
+
+/** Looks up many items, two at a time. An error about one item skips it; any other stops the run and is thrown. */
+export async function lookUpAll(
+  ids: string[],
+  lookUp: (id: string) => Promise<{ status: string; candidates: unknown[] }>,
+  onProgress: (progress: LookupProgress) => void,
+): Promise<LookupProgress> {
+  const progress: LookupProgress = { done: 0, total: ids.length, found: 0, toChoose: 0 };
+  const queue = [...ids];
+  const errors: unknown[] = [];
+  const work = async () => {
+    while (queue.length && !errors.length) {
+      try {
+        const result = await lookUp(queue.shift()!);
+        if (result.status === "matched") progress.found += 1;
+        else if (result.status === "needs_selection") progress.toChoose += 1;
+      } catch (error) {
+        if (stopsLookup(error, progress.done)) { errors.push(error); return; }
+      }
+      progress.done += 1;
+      onProgress({ ...progress });
+    }
+  };
+  await Promise.all([work(), work()]);
+  if (errors.length) throw errors[0];
+  return progress;
+}
+
+/** The outcome in words, for the web and the phone. */
+export function lookupSummary({ total, found, toChoose }: LookupProgress): string {
+  if (!found && !toChoose) return `Checked ${total}. No new titles found. Open an item to search for it by name.`;
+  return [`Checked ${total}.`, found && `Filled in ${found}.`, toChoose && `${toChoose} ${toChoose === 1 ? "needs" : "need"} you to choose the title.`].filter(Boolean).join(" ");
+}
+
 function fuzzyIncludes(haystack: string, needle: string): boolean {
   let index = 0;
   for (const character of haystack) {

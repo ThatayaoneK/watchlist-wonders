@@ -288,12 +288,22 @@ export function normalizeBookmark(id: string, raw: unknown): Bookmark {
   const createdAt = asIsoString(data.created_at ?? data.createdAt, now) ?? now;
   const updatedAt = asIsoString(data.updated_at ?? data.updatedAt, createdAt) ?? createdAt;
 
-  const metadata = asRecord(data.metadata);
+  const metadata = { ...asRecord(data.metadata) };
   const availability =
     (asOptionalRecord(data.availability) ?? asOptionalRecord(metadata.availability)) as
       | Bookmark["availability"]
       | undefined;
   const tmdb = (asOptionalRecord(data.tmdb) ?? null) as Bookmark["tmdb"] | null;
+  const canonicalEntity = validateCanonicalEntity(data.canonical_entity);
+  // Older lookups kept what they found about a title beside the metadata, where no screen reads it.
+  const known = canonicalEntity?.suggested ? null : canonicalEntity;
+  const found = asRecord(data.tmdb);
+  const genres = [metadata.genres, found.genres, known?.genres].map(asStringArray).find((value) => value.length);
+  if (genres) metadata.genres = genres;
+  metadata.overview ??= asTrimmedString(found.overview) ?? undefined;
+  metadata.tmdb_id ??= metadata.tmdbId ?? asFiniteNumber(found.tmdbId) ?? (known?.source === "tmdb" ? asFiniteNumber(known.id) : null) ?? undefined;
+  // The first versions stored the title's id without a status, and a later lookup could mark it unresolved.
+  if (metadata.tmdb_id && metadata.resolution_status !== "needs_selection" && !canonicalEntity?.suggested && metadata.resolution_selected_by !== "manual") metadata.resolution_status = "matched";
   const enrichedAt = asIsoString(data.enriched_at ?? data.enrichedAt);
   const enrichFailReason = asTrimmedString(data.enrich_fail_reason ?? data.enrichFailReason);
   const enriched =
@@ -311,10 +321,10 @@ export function normalizeBookmark(id: string, raw: unknown): Bookmark {
     canonical_url: asTrimmedString(data.canonical_url),
     platform_label: asTrimmedString(data.platform_label),
     status,
-    runtime_minutes: asFiniteNumber(data.runtime_minutes),
-    release_year: asFiniteNumber(data.release_year),
-    poster_url: asTrimmedString(data.poster_url),
-    backdrop_url: asTrimmedString(data.backdrop_url),
+    runtime_minutes: asFiniteNumber(data.runtime_minutes) ?? asFiniteNumber(found.runtimeMinutes) ?? asFiniteNumber(known?.runtime),
+    release_year: asFiniteNumber(data.release_year) ?? asFiniteNumber(found.releaseYear) ?? asFiniteNumber(known?.year),
+    poster_url: asTrimmedString(data.poster_url) ?? asTrimmedString(found.posterUrl) ?? asTrimmedString(known?.poster),
+    backdrop_url: asTrimmedString(data.backdrop_url) ?? asTrimmedString(metadata.backdrop_url) ?? asTrimmedString(found.backdropUrl),
     tags: asStringArray(data.tags),
     mood_tags: asStringArray(data.mood_tags),
     collection_ids: asStringArray(data.collection_ids),
@@ -341,7 +351,7 @@ export function normalizeBookmark(id: string, raw: unknown): Bookmark {
     auto_tags: asStringArray(data.auto_tags),
     embedding_ref: asTrimmedString(data.embedding_ref),
     fingerprint: validateFingerprint(data.fingerprint),
-    canonical_entity: validateCanonicalEntity(data.canonical_entity),
+    canonical_entity: canonicalEntity,
     cluster_id: asTrimmedString(data.cluster_id),
     last_viewed_at: asIsoString(data.last_viewed_at),
     view_count: asNonNegativeInteger(data.view_count, 0),

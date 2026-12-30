@@ -9,6 +9,7 @@ import {
   CalendarCheck, ThumbsUp, ThumbsDown, Share2, MoreHorizontal,
 } from "lucide-react";
 import { format } from "date-fns";
+import { bookmarkGenres } from "@watchmarks/shared/library";
 import { buildBookmarkDeepLink } from "@watchmarks/shared/deep-links";
 import { useWatchProviders } from "@/hooks/useWatchProviders";
 import { useTmdbSearch } from "@/hooks/useTmdbSearch";
@@ -368,6 +369,8 @@ const BookmarkDetail = () => {
   const voteAverage = bookmark.metadata?.vote_average as number | undefined;
   const overview = bookmark.metadata?.overview as string | undefined;
   const trailerUrl = bookmark.metadata?.trailer_url as string | undefined;
+  // The saved genres show even when live title details can't be loaded.
+  const genres = bookmarkGenres(bookmark).length ? bookmarkGenres(bookmark) : (tmdbDetails?.genres ?? []).map((genre) => genre.name);
   const totalSeasons = typeof bookmark.metadata?.total_seasons === "number" ? bookmark.metadata.total_seasons : null;
   const totalEpisodes = typeof bookmark.metadata?.total_episodes === "number" ? bookmark.metadata.total_episodes : null;
   const needsResolution =
@@ -667,14 +670,14 @@ const BookmarkDetail = () => {
 
                 {/* Genre chip + mood descriptors */}
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mb-3 text-sm">
-                  {tmdbDetails?.genres && tmdbDetails.genres.length > 0 && (
+                  {genres.length > 0 && (
                     <span className="text-[#54b3d6] underline cursor-default">
-                      {tmdbDetails.genres[0].name}
+                      {genres[0]}
                     </span>
                   )}
                   {bookmark.mood_tags && bookmark.mood_tags.length > 0 && (
                     <>
-                      {tmdbDetails?.genres && tmdbDetails.genres.length > 0 && (
+                      {genres.length > 0 && (
                         <span className="text-white/25">•</span>
                       )}
                       <span className="text-white/65">
@@ -703,9 +706,9 @@ const BookmarkDetail = () => {
                   {bookmark.runtime_minutes && bookmark.type !== "series" && (
                     <span className="text-sm text-white/55">{formatRuntime(bookmark.runtime_minutes)}</span>
                   )}
-                  {tmdbDetails?.genres && tmdbDetails.genres.slice(1, 3).map((g) => (
-                    <span key={g.id} className="text-xs bg-white/[0.07] text-white/60 rounded-full px-2.5 py-0.5">
-                      {g.name}
+                  {genres.slice(1, 3).map((genre) => (
+                    <span key={genre} className="text-xs bg-white/[0.07] text-white/60 rounded-full px-2.5 py-0.5">
+                      {genre}
                     </span>
                   ))}
                 </div>

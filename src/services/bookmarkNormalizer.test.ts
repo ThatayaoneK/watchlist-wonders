@@ -115,4 +115,22 @@ describe("normalizeBookmark", () => {
     expect(typeof bookmark.created_at).toBe("string");
     expect(typeof bookmark.updated_at).toBe("string");
   });
+
+  it("shows what older lookups stored beside the metadata", () => {
+    const bookmark = normalizeBookmark("old", {
+      title: "Arrival", metadata: {}, enriched: true,
+      tmdb: { tmdbId: 329865, genres: ["Drama", "Science Fiction"], overview: "A linguist.", releaseYear: 2016, runtimeMinutes: 116, posterUrl: "https://image.tmdb.org/a.jpg" },
+    });
+    expect(bookmark.metadata).toMatchObject({ genres: ["Drama", "Science Fiction"], overview: "A linguist.", tmdb_id: 329865, resolution_status: "matched" });
+    expect(bookmark).toMatchObject({ release_year: 2016, runtime_minutes: 116, poster_url: "https://image.tmdb.org/a.jpg" });
+  });
+
+  it("does not show a suggestion as the match", () => {
+    const bookmark = normalizeBookmark("old", {
+      title: "A reel", enriched: false,
+      canonical_entity: { source: "tmdb", id: "5", type: "movie", title: "Guess", genres: ["Drama"], confidence: 0.4, matched_at: "2026-01-01T00:00:00.000Z", suggested: true },
+    });
+    expect(bookmark.metadata?.genres).toBeUndefined();
+    expect(bookmark.metadata?.resolution_status).toBeUndefined();
+  });
 });

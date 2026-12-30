@@ -1,3 +1,4 @@
+import { FEATURES } from "@/config/features";
 import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { Bell, Check, CheckCheck, Trash2, Clock, CalendarPlus } from "lucide-react";
@@ -157,7 +158,7 @@ const Notifications = () => {
             <Link to="/dashboard">
               <Button variant="outline" className="gap-2">
                 <CalendarPlus className="w-4 h-4" />
-                Schedule something to watch
+                {FEATURES.scheduling ? "Schedule something to watch" : "Go to your library"}
               </Button>
             </Link>
           </div>

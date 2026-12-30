@@ -189,6 +189,7 @@ export function ConfirmMetadataDialog({ open, onOpenChange, initial, onConfirm, 
           <DialogDescription>
             {initial.blocked
               ? "This platform blocks automatic previews — add a title and we'll save it just fine."
+              : !initial.title ? "We couldn't read a title from this link. Add one and it will be saved with the link."
               : "We found some details below. Confirm or adjust before saving."}
           </DialogDescription>
         </DialogHeader>
