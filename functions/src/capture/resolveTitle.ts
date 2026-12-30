@@ -236,7 +236,12 @@ export async function retryBookmark(uid: string, bookmarkId: string, extract: Ex
     if (value.resolution?.selectedBy === "user") return { status: "confirmed" as const, candidates: parseCandidates(value.resolution.candidates) };
     const previous = matchedKey(value);
     // A link that can't be read now says nothing against the title found earlier.
-    if (previous && !match) return { status: "matched" as const, candidates: parseCandidates(value.resolution.candidates) };
+    // Several possible titles are offered for review, and the known one stays until the person picks.
+    if (previous && !match) {
+      const review = extraction.status === "needs_selection" && extraction.candidates.length > 0;
+      if (review) tx.update(ref, { "resolution.candidates": resolutionFields(extraction).candidates, updatedAt: Timestamp.now() });
+      return { status: review ? "needs_selection" as const : "matched" as const, candidates: parseCandidates(review ? resolutionFields(extraction).candidates : value.resolution.candidates) };
+    }
     const taken = key ? await readIdentityOwner(tx, db, uid, [key]) : null;
     // Another saved item already is this title, so ask instead of making a silent duplicate.
     const conflict = Boolean(taken && taken !== bookmarkId);
