@@ -5,6 +5,9 @@ import type { Extraction } from "../extraction";
 import type { SourceDetails } from "../extraction/types";
 import type { NormalizedCapture } from "./normalizeCapture";
 
+/** `resolution.version` of an item whose link was read by the capture engine. Older items have a lower one. */
+export const LOOKUP_VERSION = 2;
+
 const PLATFORM_NAMES: Record<string, string> = {
   youtube: "YouTube", instagram: "Instagram", facebook: "Facebook", x: "X", tiktok: "TikTok", reddit: "Reddit",
   letterboxd: "Letterboxd", rottentomatoes: "Rotten Tomatoes", netflix: "Netflix", imdb: "IMDb",
@@ -26,6 +29,12 @@ export function fallbackTitle(source: Pick<SourceDetails, "platform" | "kind">, 
   if (name) return `${name} ${source.kind === "title_page" ? "title" : source.platform === "youtube" || source.platform === "tiktok" ? "video" : "post"}`;
   try { return url ? new URL(url).hostname.replace(/^www\./, "") : "Saved item"; } catch { return "Saved item"; }
 }
+
+const SITE_WORDS = "instagram|facebook|youtube|tiktok|twitter|x|reddit|netflix|imdb|letterboxd|rotten tomatoes";
+const PLACEHOLDER = new RegExp(`^(untitled|(saved|shared) (link|item)|website|(log ?in\\W+(to )?)?(${SITE_WORDS})( (post|video|reel|title|link))?|https?://\\S+|[\\w-]+(\\.[\\w-]+)+)$`, "i");
+
+/** True for a title that only says where a link came from, such as "instagram.com". */
+export const isPlaceholderTitle = (title: unknown): boolean => typeof title !== "string" || !title.trim() || PLACEHOLDER.test(title.trim());
 
 export function sourceTitle(source: Pick<SourceDetails, "platform" | "kind" | "title">, url: string | null): string {
   return (source.title?.trim() || fallbackTitle(source, url)).slice(0, 300);
@@ -117,7 +126,7 @@ export function resolutionFields(extraction: Extraction): BookmarkV2["resolution
     provider: match ? "tmdb" : null,
     externalId: match ? String(match.tmdbId) : null,
     confidence: extraction.confidence,
-    version: 2,
+    version: LOOKUP_VERSION,
     candidates: candidates as unknown as Record<string, unknown>[],
     selectedBy: match ? "auto" : null,
   };
@@ -135,6 +144,9 @@ export function buildBookmark(input: {
   const candidates = extraction.candidates.map(toMatchCandidate);
   const match = extraction.status === "matched" ? candidates[0] : undefined;
   const media = match ? candidateMedia(match) : sourceMedia(extraction.source, capture.url);
+  // "Dune (2021)" is how a person asks for Dune. The year is already a field of its own.
+  const typed = capture.titleOverride;
+  const asksForMatch = match && typed?.replace(/\s*\(\d{4}\)\s*$/, "").trim().toLowerCase() === media.title.toLowerCase();
   // A shared caption is kept as the source description. Notes stay for the person's own words.
   return BookmarkV2Schema.parse({
     schemaVersion: 2,
@@ -149,7 +161,7 @@ export function buildBookmark(input: {
       surface: input.surface,
       ...sourceFields(extraction.source),
     },
-    media: { ...media, title: capture.titleOverride ?? media.title },
+    media: { ...media, title: asksForMatch ? media.title : typed ?? media.title },
     resolution: resolutionFields(extraction),
     library: {
       state: "saved", scheduledAt: null, progressPercent: 0, priority: 100, queueState: "queued",

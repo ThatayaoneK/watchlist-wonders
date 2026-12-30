@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { FieldValue, getFirestore, Timestamp, type DocumentData, type DocumentReference, type Transaction, type UpdateData } from "firebase-admin/firestore";
 import * as logger from "firebase-functions/logger";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
@@ -16,7 +17,8 @@ import { safeFetcher } from "../extraction/http";
 import { createTmdbClient, TmdbUnavailableError, type TmdbClient } from "../extraction/tmdb";
 import type { SourceDetails } from "../extraction/types";
 import type { Extract } from "./captureBookmark";
-import { candidateCanonicalUrl, candidateKey, candidateMedia, fallbackTitle, matchedKey, parseCandidates, resolutionFields, sourceFields, sourceMedia, unionCollections } from "./bookmarkFields";
+import { convertBookmarkToV2, legacyBookmarkHash } from "../bookmarkV2";
+import { candidateCanonicalUrl, candidateKey, candidateMedia, fallbackTitle, isPlaceholderTitle, LOOKUP_VERSION, matchedKey, parseCandidates, resolutionFields, sourceFields, sourceMedia, unionCollections } from "./bookmarkFields";
 import { identityRef, readIdentityOwner } from "./deduplicate";
 
 export interface TitleRef { tmdbId: number; mediaType: "movie" | "tv"; seasonNumber?: number; episodeNumber?: number }
@@ -140,20 +142,88 @@ export async function rejectTitles(uid: string, bookmarkId: string): Promise<voi
   });
 }
 
-/** Reads the source again. A title the person confirmed is left exactly as it is. */
-export async function retryBookmark(uid: string, bookmarkId: string, extract: Extract = runExtraction): Promise<RetryExtractionResponse> {
+/** Rewrites an item from the first versions in the current shape and keeps a copy of the original. */
+export async function upgradeBookmark(uid: string, bookmarkId: string): Promise<DocumentData> {
+  const db = getFirestore();
   const ref = bookmarkRef(uid, bookmarkId);
-  const before = await ref.get();
-  const old = before.data();
-  if (!old) throw new HttpsError("not-found", "Bookmark not found.");
-  if (old.schemaVersion !== 2) throw new HttpsError("failed-precondition", "Open this item once in the app before trying again.");
+  return db.runTransaction(async (tx) => {
+    const data = (await tx.get(ref)).data();
+    if (!data) throw new HttpsError("not-found", "Bookmark not found.");
+    if (data.schemaVersion === 2) return data;
+    const backup = db.doc(`bookmarkMigrationBackups/${createHash("sha256").update(ref.path).digest("hex")}`);
+    const hasBackup = (await tx.get(backup)).exists;
+    const schedule = data.status === "scheduled" && !data.scheduled_at
+      ? (await tx.get(db.collection(`users/${uid}/schedules`).where("bookmark_id", "==", bookmarkId).limit(20))).docs
+        .filter((item) => item.get("state") === "scheduled").map((item) => item.get("scheduled_for")).sort()[0]
+      : undefined;
+    const title = typeof data.title === "string" && data.title.trim() ? data.title : "Saved item";
+    const upgraded = convertBookmarkToV2({ ...data, title, ...(schedule ? { scheduled_at: schedule } : {}) }, uid);
+    if (!hasBackup) tx.create(backup, { sourcePath: ref.path, sourceHash: legacyBookmarkHash(data), data, createdAt: FieldValue.serverTimestamp() });
+    tx.set(ref, upgraded);
+    return upgraded;
+  });
+}
+
+/** The title is known but its genres and description were never stored. Adds only what is missing. */
+async function fillDetails(uid: string, bookmarkId: string, value: DocumentData, client: TmdbClient): Promise<void> {
+  const { media } = value;
+  const mediaType = media.type === "series" || media.type === "episode" ? "tv" : "movie";
+  const found = await loadTitle({
+    tmdbId: Number(value.resolution.externalId), mediaType,
+    seasonNumber: media.seasonNumber ?? undefined, episodeNumber: media.episodeNumber ?? undefined,
+  }, client).catch((error: unknown) => {
+    if (error instanceof HttpsError && error.code === "not-found") return null;
+    throw error;
+  });
+  const details = found ? candidateMedia(found) : null;
+  const ref = bookmarkRef(uid, bookmarkId);
+  await getFirestore().runTransaction(async (tx) => {
+    const current = (await tx.get(ref)).data();
+    // The title can have been changed while the details were read.
+    if (!current || matchedKey(current) !== matchedKey(value)) return;
+    const missing = Object.entries(details ?? {}).filter(([name, next]) => {
+      const now = current.media[name];
+      return next != null && name !== "title" && name !== "type" && (now == null || now === "" || (Array.isArray(now) && !now.length));
+    });
+    tx.update(ref, {
+      ...Object.fromEntries(missing.map(([name, next]) => [`media.${name}`, next])),
+      "resolution.version": LOOKUP_VERSION, updatedAt: Timestamp.now(),
+    } as UpdateData<DocumentData>);
+  });
+}
+
+const lacksDetails = (value: DocumentData): boolean =>
+  matchedKey(value) !== null && !value.media?.genres?.length && !value.source?.captureId && !(value.resolution.version >= LOOKUP_VERSION);
+
+/** Looks up an item that was saved before the capture engine existed. Returns false when there is nothing to do. */
+export async function lookUpOldBookmark(uid: string, bookmarkId: string, data: DocumentData, extract: Extract = runExtraction, client?: TmdbClient): Promise<boolean> {
+  const v2 = data.schemaVersion === 2;
+  if (v2 && (data.source?.captureId || data.resolution?.version >= LOOKUP_VERSION)) return false;
+  if ((v2 ? data.resolution?.selectedBy : data.metadata?.resolution_selected_by) === "manual") return false;
+  const value = v2 ? data : await upgradeBookmark(uid, bookmarkId);
+  if (matchedKey(value)) await fillDetails(uid, bookmarkId, value, client ?? deployedClient());
+  else await retryBookmark(uid, bookmarkId, extract, client);
+  return true;
+}
+
+/** Reads the source again. A title the person confirmed is left exactly as it is. */
+export async function retryBookmark(uid: string, bookmarkId: string, extract: Extract = runExtraction, client?: TmdbClient): Promise<RetryExtractionResponse> {
+  const ref = bookmarkRef(uid, bookmarkId);
+  const old = await upgradeBookmark(uid, bookmarkId);
+  if (lacksDetails(old)) {
+    await fillDetails(uid, bookmarkId, old, client ?? deployedClient());
+    return { status: old.resolution.selectedBy === "user" ? "confirmed" : "matched", candidates: parseCandidates(old.resolution.candidates) };
+  }
   if (old.resolution?.selectedBy === "user") return { status: "confirmed", candidates: parseCandidates(old.resolution.candidates) };
   const captureId = old.source?.captureId;
   const raw = captureId ? (await getFirestore().doc(`users/${uid}/captures/${captureId}`).get()).get("raw") : null;
   const url: string | null = old.source?.originalUrl ?? null;
+  // Items without a capture have only their title to go on when the site refuses to be read.
+  const ownTitle = isPlaceholderTitle(old.media?.title) ? null
+    : old.media.releaseYear && !/\(\d{4}\)/.test(old.media.title) ? `${old.media.title} (${old.media.releaseYear})` : old.media.title as string;
   const extraction = await extract({
-    url, text: raw?.sharedText ?? null, title: raw?.sharedTitle ?? (url ? null : old.source?.rawTitle ?? null),
-    typedTitle: raw?.titleOverride ?? (url ? null : old.media?.title ?? null),
+    url, text: raw?.sharedText ?? null, title: raw?.sharedTitle ?? (url ? (captureId ? null : ownTitle) : old.source?.rawTitle ?? null),
+    typedTitle: raw?.titleOverride ?? (url ? null : ownTitle),
   });
   if (extraction.incomplete) throw new HttpsError("unavailable", "The title database is not reachable. Please try again.");
   const match = extraction.status === "matched" ? toMatchCandidate(extraction.candidates[0]) : null;
@@ -174,13 +244,17 @@ export async function retryBookmark(uid: string, bookmarkId: string, extract: Ex
     const fresh = sourceFields(extraction.source);
     const merged = Object.fromEntries(Object.entries(fresh).map(([name, next]) => [name, next ?? value.source?.[name] ?? null]));
     const automatic = [value.source?.title, value.source?.rawTitle, fallbackTitle(sourceOf(value), url)];
+    const isMatch = Boolean(match && !conflict);
+    // An older item keeps what it already says about itself unless its title is found.
+    const own = !captureId && !previous && !isMatch
+      ? Object.fromEntries(Object.entries(value.media ?? {}).filter(([name, now]) => now !== null && !(name === "title" && isPlaceholderTitle(now)) && !(name === "type" && now === "other"))) : {};
     const typed = raw?.titleOverride ?? (previous || automatic.includes(value.media?.title) ? null : value.media?.title);
     const media = match && !conflict ? candidateMedia(match) : sourceMedia({ ...sourceOf(value), ...merged } as SourceDetails, url);
     const resolution = resolutionFields(extraction);
     release();
     if (key && !conflict) tx.set(identityRef(db, uid, key), { bookmarkId, updatedAt: now });
     tx.update(ref, {
-      media: typed ? { ...media, title: typed } : media,
+      media: { ...media, ...(typed ? { title: typed } : {}), ...own },
       source: { ...value.source, ...merged, canonicalUrl: match && !conflict ? candidateCanonicalUrl(match) : extraction.source.canonicalUrl ?? url },
       resolution: conflict ? { ...resolution, status: "needs_selection", provider: null, externalId: null, selectedBy: null } : resolution,
       updatedAt: now,

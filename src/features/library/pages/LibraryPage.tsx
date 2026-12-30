@@ -3,6 +3,8 @@ import { FolderOpen, Loader2, Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { buildLibraryGroups } from "../model";
 import { useLibraryBookmarks } from "../useLibraryBookmarks";
+import { canLookUp } from "@watchmarks/shared/library";
+import { FindDetails } from "../components/FindDetails";
 import { LibraryRail } from "../components/LibraryRail";
 
 export default function LibraryPage() {
@@ -44,6 +46,7 @@ export default function LibraryPage() {
             <Button asChild variant="outline"><Link to="/search"><Search className="mr-2 h-4 w-4" />Search</Link></Button>
           </div>
         </div>
+        {uniqueBookmarks.some(canLookUp) && <FindDetails />}
         <LibraryRail title="Continue Watching" bookmarks={groups.continueWatching} />
         <LibraryRail title="Recently Saved" bookmarks={groups.recentlySaved} />
         {groups.savedByGenreOrMood.map((group) => <LibraryRail key={group.title} title={group.title} bookmarks={group.bookmarks} />)}

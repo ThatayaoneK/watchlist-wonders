@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { Timestamp } from "firebase-admin/firestore";
 import {
   BookmarkV2Schema,
+  MAX_BOOKMARK_COLLECTIONS,
   SourcePlatformSchema,
   type BookmarkV2,
   type MediaType,
@@ -92,8 +93,11 @@ function queueState(value: unknown): BookmarkV2["library"]["queueState"] {
   return value === "up_next" || value === "in_progress" || value === "completed" ? value : "queued";
 }
 
-function resolutionStatus(value: unknown, enriched: unknown): BookmarkV2["resolution"]["status"] {
-  if (value === "matched" || value === "needs_selection" || value === "unresolved" || value === "failed") return value;
+function resolutionStatus(value: unknown, enriched: unknown, hasTitle: boolean): BookmarkV2["resolution"]["status"] {
+  if (value === "matched" || value === "needs_selection") return value;
+  // The first versions stored the title's id without a status, and a later lookup could mark it unresolved.
+  if (hasTitle) return "matched";
+  if (value === "unresolved" || value === "failed") return value;
   return enriched === true ? "unresolved" : "pending";
 }
 
@@ -163,6 +167,15 @@ export function convertBookmarkToV2(raw: unknown, ownerId: string, now = Timesta
   const releaseYear = integer(data.release_year ?? tmdb.releaseYear ?? canonical.year);
   const runtimeMinutes = integer(data.runtime_minutes ?? tmdb.runtimeMinutes ?? canonical.runtime);
 
+  const status = resolutionStatus(metadata.resolution_status, data.enriched, resolutionProvider === "tmdb" && canonical.suggested !== true && metadata.resolution_selected_by !== "manual");
+  const posterUrl = url(data.poster_url ?? tmdb.posterUrl ?? canonical.poster);
+  const genres = [metadata.genres, tmdb.genres, canonical.genres].map((value) => strings(value, 20, 60)).find((value) => value.length);
+  // A matched title is a movie or series even when the link it came from was saved as a video.
+  const savedType = mediaType(data.type ?? canonical.type ?? tmdb.mediaType);
+  const matchedType = metadata.media_type ?? tmdb.mediaType ?? canonical.type;
+  const type = status === "matched" && (savedType === "video" || savedType === "other") && (matchedType === "tv" || matchedType === "movie")
+    ? mediaType(matchedType) : savedType;
+
   const v2: BookmarkV2 = {
     schemaVersion: 2,
     ownerId,
@@ -173,17 +186,20 @@ export function convertBookmarkToV2(raw: unknown, ownerId: string, now = Timesta
       rawTitle: text(metadata.raw_title ?? metadata.share_raw_title ?? title, 500),
       capturedAt: timestamp(metadata.capture_received_at ?? metadata.share_received_at, createdAt),
       captureId: text(data.capture_id ?? metadata.capture_id, 128),
+      ...(status === "matched" ? {} : { title, thumbnailUrl: posterUrl }),
     },
     media: {
-      type: mediaType(data.type ?? canonical.type ?? tmdb.mediaType),
+      type,
       title,
-      posterUrl: url(data.poster_url ?? tmdb.posterUrl ?? canonical.poster),
-      backdropUrl: url(data.backdrop_url ?? tmdb.backdropUrl),
+      posterUrl,
+      backdropUrl: url(data.backdrop_url ?? metadata.backdrop_url ?? tmdb.backdropUrl),
       releaseYear: releaseYear && releaseYear >= 1880 && releaseYear <= 2200 ? releaseYear : null,
       runtimeMinutes: runtimeMinutes && runtimeMinutes > 0 && runtimeMinutes <= 10000 ? runtimeMinutes : null,
+      description: text(metadata.overview ?? tmdb.overview, 5000),
+      ...(genres ? { genres } : {}),
     },
     resolution: {
-      status: resolutionStatus(metadata.resolution_status, data.enriched),
+      status,
       provider: resolutionProvider,
       externalId,
       confidence: confidence === null ? null : Math.min(1, Math.max(0, confidence)),
@@ -213,6 +229,7 @@ export function convertBookmarkToV2(raw: unknown, ownerId: string, now = Timesta
       totalEpisodes: integer(metadata.total_episodes),
       trailerUrl: url(metadata.trailer_url ?? metadata.youtube_trailer_url),
       watchedWith: text(metadata.watched_with, 200),
+      collectionIds: strings(data.collection_ids, MAX_BOOKMARK_COLLECTIONS, 128),
     },
     visibility: {
       isPublic: data.is_public === true,

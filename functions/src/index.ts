@@ -7,6 +7,8 @@ import { runIngestionPipeline } from "./pipeline/ingest";
 import { recomputeAllImportance } from "./intelligence/importance";
 import { runReclusteringForAllUsers } from "./intelligence/cluster";
 import { resurfaceAllUsers } from "./intelligence/resurface";
+import { lookUpOldBookmark } from "./capture/resolveTitle";
+import { youtubeApiKey } from "./enrich";
 import type { PipelineBookmark } from "./pipeline/types";
 
 if (!getApps().length) {
@@ -123,7 +125,7 @@ export const onBookmarkCreated = onDocumentCreated(
 export const retroactivePipeline = onSchedule(
   {
     schedule: "every 4 hours",
-    secrets: [tmdbApiKey],
+    secrets: [tmdbApiKey, youtubeApiKey],
     timeoutSeconds: 540,
     memory: "1GiB",
   },
@@ -143,12 +145,17 @@ export const retroactivePipeline = onSchedule(
     let scan = db.collectionGroup("bookmarks").orderBy(FieldPath.documentId()).limit(100);
     if (typeof cursor === "string") scan = scan.startAfter(db.doc(cursor));
     const snap = await scan.get();
+    const started = Date.now();
     let completed = 0;
     let errors = 0;
-    for (const doc of snap.docs) {
+    let lookedUp = 0;
+    let stoppedAt: string | null = null;
+    for (const [index, doc] of snap.docs.entries()) {
+      // The rest is read by the next run, before this one reaches its time limit.
+      if (Date.now() - started > 420_000) { stoppedAt = snap.docs[index - 1]?.ref.path ?? null; break; }
       const uid = doc.ref.parent.parent?.id;
       if (!uid) continue;
-      const data = doc.data();
+      let data = doc.data();
       // Repair ownership for existing share links; orphaned tokens remain denied.
       const token = data.schemaVersion === 2 ? data.visibility?.shareToken : data.share_token;
       if (typeof token === "string") {
@@ -158,6 +165,15 @@ export const retroactivePipeline = onSchedule(
           const active = value?.schemaVersion === 2 ? value.visibility?.shareToken : value?.share_token;
           if (active === token) tx.set(db.doc(`publicBookmarkOwners/${token}`), { uid, bookmarkId: doc.id });
         });
+      }
+      try {
+        if (await lookUpOldBookmark(uid, doc.id, data)) {
+          lookedUp++;
+          data = (await doc.ref.get()).data() ?? data;
+        }
+      } catch (err) {
+        errors++;
+        console.warn("[retroactivePipeline] lookup", doc.id, err instanceof Error ? err.message : err);
       }
       const version = data.schemaVersion === 2 ? data.intelligence?.pipelineVersion : data.pipeline_version;
       const fingerprint = data.schemaVersion === 2 ? data.intelligence?.fingerprint : data.fingerprint;
@@ -171,8 +187,8 @@ export const retroactivePipeline = onSchedule(
       else if (r.status === "completed" || r.status === "partial") completed++;
       else errors++;
     }
-    await cursorRef.set({ path: snap.size === 100 ? snap.docs[snap.docs.length - 1].ref.path : null });
-    console.log("[retroactivePipeline]", { processed: snap.size, completed, errors });
+    await cursorRef.set({ path: stoppedAt ?? (snap.size === 100 ? snap.docs[snap.docs.length - 1].ref.path : null) });
+    console.log("[retroactivePipeline]", { processed: snap.size, lookedUp, completed, errors });
   },
 );
 

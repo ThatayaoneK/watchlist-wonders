@@ -10,6 +10,12 @@ get() { curl -s -H "Authorization: Bearer $TOKEN" "$1"; }
 echo "== Functions that are live"
 get "https://cloudfunctions.googleapis.com/v2/projects/$P/locations/-/functions?pageSize=200" > /tmp/functions.json
 jq -r 'if .error then "error: \(.error.status)" else (.functions // [])[] | [(.name|split("/")|.[3]+"/"+.[5]), .environment, .state, .buildConfig.runtime, .updateTime[0:10]] | @tsv end' /tmp/functions.json
+echo "== Do the live functions answer (sent without signing in, so nothing runs)"
+for F in enrich tmdbProxy captureBookmark retryExtraction; do
+  echo "$F: $(curl -s -m 30 -o /tmp/answer.txt -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{"data":{}}' "https://us-central1-$P.cloudfunctions.net/$F") $(tr -d '\n' < /tmp/answer.txt | sed 's/<[^>]*>/ /g' | cut -c1-160)"
+done
+echo "Billing: $(get "https://cloudbilling.googleapis.com/v1/projects/$P/billingInfo" | jq -r 'if .error then "unknown (\(.error.status))" else "enabled=\(.billingEnabled)" end')"
+
 echo "== Web address the live functions use"
 jq -r '[(.functions // [])[] | .serviceConfig.environmentVariables.APP_URL // empty] | unique | .[]' /tmp/functions.json
 

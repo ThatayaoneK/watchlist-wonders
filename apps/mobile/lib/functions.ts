@@ -39,6 +39,8 @@ export async function searchTitles(text: string): Promise<CaptureMatchCandidate[
 export function errorText(error: unknown, fallback = "That didn't work. Please try again."): string {
   const { code = "", message = "" } = (error ?? {}) as { code?: string; message?: string };
   if (/^functions\/(not-found|failed-precondition|unavailable|resource-exhausted|invalid-argument)$/.test(code) && message.includes(" ")) return message;
+  // Only a function that is not live answers "not found" without words of its own.
+  if (code === "functions/not-found") return "This isn't switched on yet. It will work once the Watchmarks server is updated.";
   if (!code && message.length > 0 && message.length < 120) return message;
   return fallback;
 }

@@ -25,6 +25,7 @@ import { CollectionPicker } from "@/features/library/components/CollectionPicker
 import { QuickScheduleSheet } from "@/components/schedules/QuickScheduleSheet";
 import type { Bookmark } from "@/types/database";
 import { queryKeys } from "@/lib/queryKeys";
+import { FEATURES } from "@/config/features";
 
 const GENRE_OPTIONS = [
   "action",
@@ -235,7 +236,7 @@ const NewBookmark = () => {
       toast(savedAsDuplicateRef.current
         ? { title: "Already in your library", description: `"${bookmark.title}" was saved before.` }
         : { title: "Saved to watchlist!", description: `"${bookmark.title}" added successfully.` });
-      // Offer to schedule
+      if (!FEATURES.scheduling) { navigate(`/b/${bookmark.id}`, { replace: true }); return; }
       setSavedBookmark(bookmark);
       setScheduleOpen(true);
     },
@@ -243,7 +244,7 @@ const NewBookmark = () => {
       setUploadProgress(0);
       toast({
         title: "Error saving",
-        description: getSafeErrorMessage(error, "Something went wrong."),
+        description: getSafeErrorMessage(error, "The saving service didn't answer. What you typed is still here, so you can try again."),
         variant: "destructive",
       });
     },
@@ -1042,9 +1043,8 @@ const NewBookmark = () => {
         open={scheduleOpen}
         onOpenChange={(open) => {
           setScheduleOpen(open);
-          if (!open) navigate("/library");
+          if (!open && savedBookmark) navigate(`/b/${savedBookmark.id}`, { replace: true });
         }}
-        onScheduled={() => navigate("/library")}
       />
     </div>
   );

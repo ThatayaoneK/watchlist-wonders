@@ -103,6 +103,7 @@ assert.ok(uid, "The test account was not created");
 for (const [id, fields] of Object.entries({
   "old-unknown-site": { title: "Old reel", provider: "unknown", type: "clip", enriched: false },
   "old-other-site": { title: "Old series", provider: "disneyplus", type: "series", status: "scheduled" },
+  "old-link": { title: "Heat (1995) Official Trailer", provider: "generic", type: "video", source_url: "https://watchmarks.invalid/old-link", enriched: false },
   "old-bare": { title: "", provider: "" },
 })) {
   const response = await fetch(`${documents}/users/${uid}/bookmarks?documentId=${id}`, {
@@ -204,9 +205,33 @@ await step("Reopening the app does not repeat earlier shares", async () => {
   assert.equal((await captures()).length, before);
 });
 
-for (const [tab, words] of [["Collections", "New collection name"], ["History", "Everything you shared or added"], ["Settings", "Daily digest"], ["Library", "All saved"], ["Add", "Paste a link or type a title"]]) {
+for (const [tab, words] of [["Collections", "New collection name"], ["History", "Everything you shared or added"], ["Settings", "Daily digest"], ["Library", "Search your library"], ["Add", "Paste a link or type a title"]]) {
   await step(`The ${tab} button opens its screen`, async () => { await tap(tab); await see(words); });
 }
+
+await step("Adding from Collections ends in the library", async () => {
+  // The first Back can close only the keyboard.
+  for (let tries = 0; tries < 2 && nodes().some((node) => node.text.includes("Paste a link or type a title")); tries += 1) {
+    shell("input keyevent KEYCODE_BACK");
+    await sleep(1500);
+  }
+  await tap("Collections");
+  await see("New collection name");
+  await tap("Add");
+  await tap("Paste a link or type a title");
+  shell("input text 'My%sown%sfilm'");
+  shell("input keyevent 66");
+  await see("Search your library");
+  await until("the new item", async () => (await list(`users/${uid}/bookmarks`)).some((item) => item.media?.mapValue.fields.title.stringValue === "My own film"));
+});
+await step("Find missing details fills in an old link", async () => {
+  await tap("Find missing details");
+  await see("Checked", 60);
+  await until("the old item to be filled in", async () => {
+    const old = (await list(`users/${uid}/bookmarks`)).find((item) => item.id === "old-link");
+    return old?.media?.mapValue.fields.genres?.arrayValue.values?.length > 0;
+  });
+});
 
 writeFileSync(`${OUT}/results.txt`, `${results.join("\n")}\n`);
 writeFileSync(`${OUT}/logcat.txt`, adb("logcat", "-d", "-t", "4000"));

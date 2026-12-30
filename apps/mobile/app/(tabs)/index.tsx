@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Animated, FlatList, Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, Animated, FlatList, Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import Feather from "@expo/vector-icons/Feather";
 import { LinearGradient } from "expo-linear-gradient";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Bookmark } from "@watchmarks/shared/database";
-import { browseLibrary, isUnresolvedBookmark, LIBRARY_SORTS, type LibraryFilters, type LibrarySort } from "@watchmarks/shared/library";
+import { browseLibrary, canLookUp, isUnresolvedBookmark, LIBRARY_SORTS, lookUpAll, lookupSummary, type LibraryFilters, type LibrarySort } from "@watchmarks/shared/library";
 import { Cover, ProviderBadge } from "../../components/Cover";
 import { useLibrary } from "../../components/LibraryProvider";
 import { Button, Chip, Field, Glow, IconButton, Message, text } from "../../components/ui";
 import { coverUrl, shortTitle, watchNext } from "../../lib/cover";
+import { errorText, retryExtraction } from "../../lib/functions";
 import { PROVIDER_LABELS, STATUS_LABELS, TYPE_LABELS } from "../../lib/labels";
 import { color, font, radius, space } from "../../lib/theme";
 
@@ -96,6 +97,7 @@ export default function LibraryScreen() {
                   <Feather name="chevron-right" size={20} color={color.muted} />
                 </Pressable>
               )}
+              {browsing && bookmarks.some(canLookUp) && <FindDetails bookmarks={bookmarks} />}
               {browsing && watching.length > 0 && (
                 <View style={{ gap: space.md }}>
                   <Text accessibilityRole="header" style={text.heading}>Continue watching</Text>
@@ -119,6 +121,29 @@ export default function LibraryScreen() {
         />
       )}
     </View>
+  );
+}
+
+/** Reads the links of older items again, to add the titles, genres and posters they are missing. */
+function FindDetails({ bookmarks }: { bookmarks: Bookmark[] }) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("Read the links again for titles and genres.");
+  const run = async () => {
+    setBusy(true); setMessage("Starting");
+    try {
+      const ids = bookmarks.filter(canLookUp).map((item) => item.id);
+      setMessage(lookupSummary(await lookUpAll(ids, retryExtraction, ({ done, total }) => setMessage(`Checked ${done} of ${total}. Keep Watchmarks open.`))));
+    } catch (error) { setMessage(errorText(error, "The lookup service didn't answer. Nothing was changed. Please try again later.")); }
+    setBusy(false);
+  };
+  return (
+    <Pressable accessibilityRole="button" accessibilityState={{ busy, disabled: busy }} disabled={busy} onPress={() => void run()} style={({ pressed }) => [styles.attention, pressed && { opacity: 0.7 }]}>
+      <View style={styles.attentionIcon}>{busy ? <ActivityIndicator color={color.gold} /> : <Feather name="refresh-cw" size={18} color={color.gold} />}</View>
+      <View style={{ flex: 1 }}>
+        <Text style={text.item}>Find missing details</Text>
+        <Text accessibilityLiveRegion="polite" style={text.muted}>{message}</Text>
+      </View>
+    </Pressable>
   );
 }
 

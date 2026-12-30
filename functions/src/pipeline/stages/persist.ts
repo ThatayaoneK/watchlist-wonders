@@ -11,6 +11,7 @@ import type {
   ResolveResult,
 } from "../types";
 import { PIPELINE_VERSION } from "../types";
+import { LOOKUP_VERSION } from "../../capture/bookmarkFields";
 
 function buildLegacyTmdb(resolveResult: ResolveResult): TmdbEnrichment | null {
   if (resolveResult.source !== "tmdb" || !resolveResult.id) return null;
@@ -59,7 +60,7 @@ export async function persist(
     if (!fresh.exists) throw new Error("Bookmark deleted during ingestion");
     const current = fresh.data()!;
     const protectedResolution = current.schemaVersion === 2
-      ? Boolean(current.source?.captureId) || ["user", "manual"].includes(current.resolution?.selectedBy)
+      ? Boolean(current.source?.captureId) || current.resolution?.version >= LOOKUP_VERSION || ["user", "manual"].includes(current.resolution?.selectedBy)
       : ["user", "manual"].includes(current.metadata?.resolution_selected_by);
     const safeUpdate = { ...update };
     if (protectedResolution) {

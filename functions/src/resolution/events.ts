@@ -4,7 +4,7 @@ import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { incrementMetric } from "../admin/metrics";
 import type { ResolutionCandidate } from "../pipeline/types";
 import { SelectTitleRequestSchema, type SelectTitleResponse } from "@watchmarks/shared";
-import { applyTitle, loadTitle, rejectTitles } from "../capture/resolveTitle";
+import { applyTitle, loadTitle, rejectTitles, upgradeBookmark } from "../capture/resolveTitle";
 import { tmdbApiKey } from "../enrich";
 
 type ResolutionAction =
@@ -48,11 +48,6 @@ function asNumber(value: unknown): number | null {
     if (Number.isFinite(parsed)) return parsed;
   }
   return null;
-}
-
-function asStringArray(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return value.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
 }
 
 function candidateRecord(input: unknown): Record<string, unknown> {
@@ -108,45 +103,6 @@ function summarizeCandidate(input: unknown): Record<string, unknown> | null {
   };
 }
 
-function toBookmarkType(candidate: Record<string, unknown>, mediaType: "movie" | "tv") {
-  if (candidate.contentType === "episode") return "episode";
-  if (candidate.contentType === "series") return "series";
-  return mediaType === "tv" ? "series" : "movie";
-}
-
-function buildTmdbEnrichment(candidate: Record<string, unknown>, selectedAt: string) {
-  const tmdbId = asNumber(candidate.tmdbId ?? candidate.id);
-  const title = asString(candidate.title);
-  const mediaType = candidate.mediaType === "tv" ? "tv" : "movie";
-  if (!tmdbId || !title) return null;
-  const releaseYear = asNumber(candidate.releaseYear ?? candidate.year);
-  const posterUrl = asString(candidate.posterUrl ?? candidate.poster);
-  const backdropUrl = asString(candidate.backdropUrl);
-  return {
-    tmdbId: Math.trunc(tmdbId),
-    mediaType,
-    title,
-    originalTitle: title,
-    overview: asString(candidate.description),
-    posterPath: null,
-    posterUrl,
-    backdropPath: null,
-    backdropUrl,
-    releaseDate: releaseYear ? `${Math.trunc(releaseYear)}-01-01` : null,
-    releaseYear: releaseYear ? Math.trunc(releaseYear) : null,
-    rating: asNumber(candidate.voteAverage),
-    voteCount: null,
-    popularity: null,
-    genreIds: [],
-    genres: asStringArray(candidate.genres),
-    runtimeMinutes: asNumber(candidate.runtimeMinutes),
-    trailerUrl: null,
-    canonicalUrl: `https://www.themoviedb.org/${mediaType}/${Math.trunc(tmdbId)}`,
-    streaming: {},
-    enrichedAt: selectedAt,
-  };
-}
-
 export async function logResolutionEvent(input: ResolutionEventInput): Promise<void> {
   try {
     const candidates = (input.candidates ?? [])
@@ -186,7 +142,8 @@ async function selectV2(uid: string, bookmarkId: string, request: unknown, data:
   if (action === "skipped") {
     // Deciding later changes nothing, and must never undo a match.
     await incrementMetric("resolution.user_skipped");
-    const status = data.resolution?.status === "matched" ? "saved" : data.resolution?.status === "needs_selection" ? "needs_selection" : "unresolved";
+    const current = data.resolution?.status ?? data.metadata?.resolution_status;
+    const status = current === "matched" ? "saved" : current === "needs_selection" ? "needs_selection" : "unresolved";
     return { ok: true, status, bookmarkId };
   }
   if (action === "manual") {
@@ -228,119 +185,7 @@ export const selectResolutionCandidate = onCall<{
     const snap = await ref.get();
     if (!snap.exists) throw new HttpsError("not-found", "Bookmark not found.");
     const data = snap.data() ?? {};
-    const metadata =
-      data.metadata && typeof data.metadata === "object" && !Array.isArray(data.metadata)
-        ? (data.metadata as Record<string, unknown>)
-        : {};
-    const isV2 = data.schemaVersion === 2;
-    if (isV2) return selectV2(uid, bookmarkId, request.data, data);
-    const candidatesValue = metadata.match_candidates;
-    const candidates = Array.isArray(candidatesValue) ? candidatesValue : [];
-    const provider = asString(data.provider);
-    const rawTitle = asString(metadata.raw_title) ?? asString(data.title);
-    const sourceUrl = asString(data.source_url) ?? asString(data.canonical_url);
-
-    if (action !== "selected") {
-      await ref.update({
-            updated_at: new Date().toISOString(),
-            "metadata.resolution_status": action === "manual" ? "unresolved" : "needs_selection",
-            "metadata.resolution_selected_by": action === "manual" ? "manual" : null,
-          });
-      await incrementMetric(`resolution.user_${action}`);
-      await logResolutionEvent({
-        userId: uid,
-        bookmarkId,
-        action: action === "manual" ? "manual" : "user_skipped",
-        status: action === "manual" ? "unresolved" : "needs_selection",
-        platform: provider,
-        rawTitle,
-        sourceUrl,
-        confidence: asNumber(metadata.resolution_confidence),
-        confidenceBand: metadata.resolution_confidence_band === "high" || metadata.resolution_confidence_band === "medium" || metadata.resolution_confidence_band === "low"
-          ? metadata.resolution_confidence_band
-          : null,
-        candidates,
-      });
-      return { ok: true, status: action === "manual" ? "unresolved" : "needs_selection", bookmarkId };
-    }
-
-    const selectedRecord = candidateRecord(request.data?.candidate);
-    const normalized = normalizeCandidate(selectedRecord);
-    if (!normalized) throw new HttpsError("invalid-argument", "A valid TMDB candidate is required.");
-    const selectedAt = new Date().toISOString();
-    const mediaType = normalized.type;
-    const tmdb = buildTmdbEnrichment(selectedRecord, selectedAt);
-    const rank = Math.max(
-      1,
-      candidates.findIndex((candidate) => {
-        const item = normalizeCandidate(candidate);
-        return item?.tmdbId === normalized.tmdbId && item.type === normalized.type;
-      }) + 1,
-    );
-    const candidateHistory = candidates.map((candidate, index) => ({
-      ...candidateRecord(candidate),
-      selected: index + 1 === rank,
-    }));
-
-    const legacySelection = {
-        title: normalized.title,
-        type: toBookmarkType(selectedRecord, mediaType),
-        canonical_url: `https://www.themoviedb.org/${mediaType}/${normalized.tmdbId}`,
-        poster_url: normalized.poster,
-        backdrop_url: asString(selectedRecord.backdropUrl) ?? null,
-        release_year: normalized.year,
-        runtime_minutes: asNumber(selectedRecord.runtimeMinutes),
-        updated_at: selectedAt,
-        canonical_entity: {
-          source: "tmdb",
-          id: normalized.id,
-          type: mediaType,
-          title: normalized.title,
-          year: normalized.year,
-          genres: asStringArray(selectedRecord.genres),
-          runtime: asNumber(selectedRecord.runtimeMinutes),
-          poster: normalized.poster,
-          confidence: normalized.confidence,
-          matched_at: selectedAt,
-          suggested: false,
-        },
-        enriched: true,
-        enriched_at: selectedAt,
-        enrich_fail_reason: null,
-        tmdb,
-        "metadata.tmdb_id": normalized.tmdbId,
-        "metadata.media_type": mediaType,
-        "metadata.match_confidence": "high",
-        "metadata.resolution_status": "matched",
-        "metadata.resolution_confidence": normalized.confidence,
-        "metadata.resolution_confidence_band": "high",
-        "metadata.resolution_requires_selection": false,
-        "metadata.resolution_selected_by": "user",
-        "metadata.resolution_selected_rank": rank,
-        "metadata.resolution_selected_candidate": selectedRecord,
-        "metadata.resolution_candidate_history": candidateHistory,
-        ...(asString(selectedRecord.description) ? { "metadata.overview": asString(selectedRecord.description) } : {}),
-        ...(asStringArray(selectedRecord.genres).length ? { "metadata.genres": asStringArray(selectedRecord.genres) } : {}),
-        ...(asNumber(selectedRecord.voteAverage) !== null ? { "metadata.vote_average": asNumber(selectedRecord.voteAverage) } : {}),
-      };
-    await ref.update(legacySelection);
-
-    await incrementMetric("resolution.user_selected");
-    await incrementMetric(`resolution.selected_rank.${rank}`);
-    await logResolutionEvent({
-      userId: uid,
-      bookmarkId,
-      action: "user_selected",
-      status: "matched",
-      platform: provider,
-      rawTitle,
-      sourceUrl,
-      confidence: normalized.confidence,
-      confidenceBand: "high",
-      candidates,
-      selectedCandidate: selectedRecord,
-      selectedRank: rank,
-    });
-    return { ok: true, status: "saved", bookmarkId };
+    // Items from the first versions are brought to the current shape, so a chosen title gets the same details.
+    return selectV2(uid, bookmarkId, request.data, action === "skipped" ? data : await upgradeBookmark(uid, bookmarkId));
   },
 );

@@ -49,3 +49,7 @@ Each saved source and each matched title owns one key document at `users/{uid}/c
 | `instagram_*`, `facebook_*` | Verified Meta webhook only (see `meta-integration.md`) |
 
 `captureShare` stays exported for old clients. Nothing in this repository calls it.
+
+## Items saved before this pipeline
+
+`retroactivePipeline` (every 4 hours, 100 items a run) looks up each older item once: it brings the item to the v2 shape, keeps the original in `bookmarkMigrationBackups`, reads its link and fills in the title, genres and poster. "Find missing details" in the library does the same at once through `retryExtraction`. An item without a confident match keeps its own title and picture. Titles the person confirmed only get missing details added, and items kept as a link are skipped by the scheduled run. `resolution.version` 2 marks an item that has been looked up.
