@@ -22,6 +22,13 @@ for B in $(jq -r '[(.functions // [])[] | .buildConfig.source.storageSource.buck
   get "https://storage.googleapis.com/storage/v1/b/$B/o?maxResults=1" | jq -r 'if .error then "Function source storage: \(.error.code) \(.error.errors[0].reason) \(.error.message|.[0:160])" else "Function source storage: readable" end' | sed 's/[0-9]\{9,\}/<number>/g'
 done
 
+hide() { sed -E 's/[0-9]{9,}/<number>/g' | cut -c1-260; }
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' -d '{}' "https://cloudfunctions.googleapis.com/v2/projects/$P/locations/us-central1/functions:generateUploadUrl" | jq -r 'if .error then "New function upload: \(.error.status) \(.error.message)" else "New function upload: allowed" end' | hide
+get "https://run.googleapis.com/v2/projects/$P/locations/us-central1/services/enrich/revisions?pageSize=1" | jq -r 'if .error then "Newest enrich revision: \(.error.status)" else .revisions[0] | "Newest enrich revision \(.createTime[0:10]):", (.conditions[] | "  \(.type) \(.state) \(.reason // .revisionReason // "") \(.message // "")") end' | hide
+SINCE=$(date -u -d '-24 hours' +%FT%TZ); NOW=$(date -u +%FT%TZ)
+curl -s -G -H "Authorization: Bearer $TOKEN" "https://monitoring.googleapis.com/v3/projects/$P/timeSeries" --data-urlencode 'filter=metric.type="run.googleapis.com/request_count"' --data-urlencode "interval.startTime=$SINCE" --data-urlencode "interval.endTime=$NOW" --data-urlencode 'aggregation.alignmentPeriod=3600s' --data-urlencode 'aggregation.perSeriesAligner=ALIGN_SUM' | jq -r 'if .error then "Requests in the last day: \(.error.status)" else "Requests in the last day:", ((.timeSeries // [])[] | . as $t | .points[] | "  \(.interval.endTime[0:16]) \($t.resource.labels.service_name) \($t.metric.labels.response_code) x\(.value.int64Value)") end' | sort | hide
+for _ in 1 2 3; do sleep 30; echo "enrich again: $(curl -s -m 60 -o /tmp/answer.txt -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{"data":{}}' "https://us-central1-$P.cloudfunctions.net/enrich") $(tr -d '\n' < /tmp/answer.txt | sed 's/<[^>]*>/ /g' | cut -c1-200)"; done
+
 echo "== Web address the live functions use"
 jq -r '[(.functions // [])[] | .serviceConfig.environmentVariables.APP_URL // empty] | unique | .[]' /tmp/functions.json
 
