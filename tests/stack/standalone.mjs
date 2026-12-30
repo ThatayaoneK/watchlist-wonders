@@ -1,0 +1,54 @@
+// Checks the backend outside Firebase, against the auth and Firestore emulators and made-up titles.
+// firebase emulators:exec --only auth,firestore --project demo-watchmarks "node tests/stack/standalone.mjs"
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { randomUUID } from "node:crypto";
+const require = createRequire(import.meta.url);
+require("./fake-tmdb.cjs");
+Object.assign(process.env, { GCLOUD_PROJECT: "demo-watchmarks", TMDB_API_KEY: "test", YOUTUBE_API_KEY: "test" });
+const { createStandaloneApp } = require("../../.firebase/backend-stage/lib/standalone.js");
+
+const background = [];
+const app = await createStandaloneApp({ runInBackground: (work) => background.push(work), retryDelaysMs: [200, 500] });
+const server = app.listen(0, "127.0.0.1");
+await new Promise((resolve) => server.once("listening", resolve));
+const base = `http://127.0.0.1:${server.address().port}`;
+const post = async (url, data, headers = {}) => {
+  const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(data) });
+  return { status: response.status, headers: response.headers, body: await response.json().catch(() => null) };
+};
+const account = await post("http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=t", { email: `${randomUUID()}@example.com`, password: "testing123", returnSecureToken: true });
+const { idToken, localId } = account.body;
+const call = (name, data) => post(`${base}/${name}`, { data }, { authorization: `Bearer ${idToken}`, origin: "https://watch-wonders.web.app" });
+
+const { getFirestore } = createRequire(new URL("../../.firebase/backend-stage/lib/standalone.js", import.meta.url))("firebase-admin/firestore");
+const library = async () => (await getFirestore().collection(`users/${localId}/bookmarks`).get()).docs.map((item) => item.data());
+
+const preflight = await fetch(`${base}/searchTitles`, { method: "OPTIONS", headers: { origin: "https://watch-wonders.web.app", "access-control-request-method": "POST", "access-control-request-headers": "authorization,content-type" } });
+assert.ok(preflight.ok && preflight.headers.get("access-control-allow-origin"), "browsers may call it");
+assert.equal((await post(`${base}/searchTitles`, { data: { query: "Dune" } })).status, 401);
+assert.equal((await post(`${base}/adminSystemHealth`, { data: {} })).status, 404);
+
+const found = await call("searchTitles", { query: "Dune" });
+assert.equal(found.body.result.candidates[0].title, "Dune");
+
+const requestId = randomUUID();
+const capture = { requestId, surface: "manual", clientCapturedAt: new Date().toISOString(), sharedText: "Dune (2021)", expectedOwnerId: localId };
+assert.equal((await call("captureBookmark", capture)).body.result?.status, "processing");
+await Promise.all(background);
+const [saved] = await library();
+assert.equal(saved.media.title, "Dune");
+assert.equal((await call("captureBookmark", capture)).body.result.status, "saved");
+
+// A capture that was cut off is finished by the next one.
+const { enqueueCapture, setCaptureStarter } = require("../../.firebase/backend-stage/lib/capture/enqueue.js");
+setCaptureStarter(() => undefined);
+await enqueueCapture(localId, { requestId: randomUUID(), surface: "manual", clientCapturedAt: new Date().toISOString(), sharedText: "Heat (1995)" });
+assert.equal((await library()).length, 1);
+await createStandaloneApp({ runInBackground: (work) => background.push(work) });
+await call("captureBookmark", { ...capture, requestId: randomUUID() });
+await Promise.all(background);
+assert.deepEqual((await library()).map((item) => item.media.title).sort(), ["Dune", "Heat"]);
+server.close();
+console.log("The backend works outside Firebase.");
+process.exit(0);

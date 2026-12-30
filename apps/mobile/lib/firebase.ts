@@ -4,6 +4,7 @@ import { getApps, initializeApp } from "firebase/app";
 import * as firebaseAuth from "firebase/auth";
 import { connectFirestoreEmulator, getFirestore } from "firebase/firestore";
 import { connectFunctionsEmulator, getFunctions } from "firebase/functions";
+import { BACKEND_URL } from "@watchmarks/shared/functions";
 
 const { connectAuthEmulator, getAuth, initializeAuth } = firebaseAuth;
 // Metro loads the React Native build, which has this function; the published types describe only the browser build.
@@ -38,7 +39,7 @@ const app = existing ?? initializeApp({
 // Without this, every restart of the app would sign the person out.
 export const auth = existing ? getAuth(app) : initializeAuth(app, { persistence: getReactNativePersistence(AsyncStorage) });
 export const db = getFirestore(app);
-export const functions = getFunctions(app);
+export const functions = getFunctions(app, BACKEND_URL || undefined);
 
 // Only set for test builds, which must never touch the live project.
 const emulatorHost = cfg.FIREBASE_EMULATOR_HOST;

@@ -63,6 +63,11 @@ jobs:
           java-version: 21
       - run: npm ci
       - run: npm run test:rules
+      - name: The backend also works outside Firebase
+        run: |
+          npm run stage:backend
+          npm install --prefix .firebase/backend-stage --omit=dev --ignore-scripts --no-audit --no-fund
+          npx firebase emulators:exec --only auth,firestore --project demo-watchmarks "node tests/stack/standalone.mjs"
 
   e2e-core:
     # The installed Playwright version has no Chromium for newer Ubuntu images.

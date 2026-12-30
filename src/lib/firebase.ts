@@ -3,6 +3,7 @@ import { getAuth, connectAuthEmulator } from 'firebase/auth';
 import { getFirestore, enableIndexedDbPersistence, connectFirestoreEmulator } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import { getFunctions, connectFunctionsEmulator } from 'firebase/functions';
+import { BACKEND_URL } from '@watchmarks/shared/functions';
 import { getAnalytics, isSupported as isAnalyticsSupported, type Analytics } from 'firebase/analytics';
 
 const REQUIRED_FIREBASE_ENV_KEYS = [
@@ -85,7 +86,7 @@ export const auth = (() => {
 })();
 export const db = getFirestore(app);
 export const storage = getStorage(app);
-export const fbFunctions = getFunctions(app);
+export const fbFunctions = getFunctions(app, BACKEND_URL || undefined);
 
 if (import.meta.env.DEV) {
   if (env.VITE_FIREBASE_AUTH_EMULATOR_HOST) {

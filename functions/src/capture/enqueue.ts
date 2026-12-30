@@ -35,6 +35,13 @@ export interface CaptureJob {
   attempts?: number;
 }
 
+let onQueued: ((uid: string) => void) | null = null;
+
+/** Firebase starts the worker through a database event. Another host has no such events and sets its own starter here. */
+export function setCaptureStarter(start: (uid: string) => void): void {
+  onQueued = start;
+}
+
 /**
  * The single entry point for every capture method. The request id makes it safe
  * to send the same capture any number of times.
@@ -75,6 +82,7 @@ export async function enqueueCapture(uid: string, input: CaptureJobRequest, orig
     });
     return processing;
   });
+  onQueued?.(uid);
   void Promise.all([
     incrementMetric("capture.v2.ack").catch(() => undefined),
     incrementMetric(`capture.v2.surface.${request.surface}`).catch(() => undefined),
