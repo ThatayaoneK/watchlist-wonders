@@ -16,6 +16,12 @@ for F in enrich tmdbProxy captureBookmark retryExtraction; do
 done
 echo "Billing: $(get "https://cloudbilling.googleapis.com/v1/projects/$P/billingInfo" | jq -r 'if .error then "unknown (\(.error.status))" else "enabled=\(.billingEnabled)" end')"
 
+echo "== Does Google run paid services for this project (says why when it does not)"
+get "https://run.googleapis.com/v2/projects/$P/locations/us-central1/services/enrich" | jq -r 'if .error then "Cloud Run: \(.error.status) \(.error.message|.[0:160])" else "Cloud Run enrich: \(.terminalCondition.state) \(.terminalCondition.reason // "") \(.terminalCondition.message // "" | .[0:200])" end'
+for B in $(jq -r '[(.functions // [])[] | .buildConfig.source.storageSource.bucket // empty] | unique | .[]' /tmp/functions.json); do
+  get "https://storage.googleapis.com/storage/v1/b/$B/o?maxResults=1" | jq -r 'if .error then "Function source storage: \(.error.code) \(.error.errors[0].reason) \(.error.message|.[0:160])" else "Function source storage: readable" end' | sed 's/[0-9]\{9,\}/<number>/g'
+done
+
 echo "== Web address the live functions use"
 jq -r '[(.functions // [])[] | .serviceConfig.environmentVariables.APP_URL // empty] | unique | .[]' /tmp/functions.json
 
