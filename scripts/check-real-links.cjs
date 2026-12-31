@@ -19,7 +19,7 @@ const cases = [
     const [first] = result.candidates;
     // Posts have no title of their own, so what they say is printed for a person to judge.
     if (expected === null) {
-      console.log(`POST  ${name}: ${result.status}, by ${result.source?.author}, picture ${Boolean(result.source?.thumbnailUrl)}, says ${JSON.stringify(result.source?.description?.slice(0, 1500) ?? null)}; found ${result.candidates.map((item) => `${item.title} (${item.year})`).join(", ") || "no title"}`);
+      console.log(`POST  ${name}: ${result.status}, by ${result.source?.author}, picture ${Boolean(result.source?.thumbnailUrl)}, says ${JSON.stringify(result.source?.description?.slice(0, 1500) ?? null)}; found ${result.candidates.map((item) => `${item.title} (${item.mediaType} ${item.year}, ${item.voteCount} votes, score ${item.score}, ${JSON.stringify(item.breakdown)}, ${JSON.stringify(item.description?.slice(0, 160))}, ${JSON.stringify(item.episode)})`).join("; ") || "no title"}`);
       continue;
     }
     const good = result.status === "matched" && first?.title === expected;
