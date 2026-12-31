@@ -33,7 +33,7 @@ Scores retain title, year, and media-type components for diagnosis. Provider fix
 
 ## When the text does not name the title
 
-With a `GEMINI_API_KEY`, a link whose text gives no certain match is also looked at (`functions/src/extraction/recognise.ts`). Gemini gets the post's public cover picture and caption, or for YouTube the first 150 seconds of the public video. Instagram, Facebook and TikTok do not offer the video itself, so only their cover is used. Nothing is downloaded around a login or a block.
+With a `GEMINI_API_KEY`, a link whose text gives no certain match is also looked at (`functions/src/extraction/recognise.ts`). Gemini gets the post's public cover picture and caption, or for YouTube the first 150 seconds of the public video. Instagram, Facebook and TikTok do not offer the video itself, so only their cover is used. TikTok's official oEmbed answer no longer has a caption or cover (checked 2026-12-31), so a TikTok link without shared text stays unidentified. Nothing is downloaded around a login or a block.
 
 - The answer is only a suggestion of a name. Every title is looked up on TMDB, and details always come from there.
 - It is matched automatically only when the post itself names one title, in writing or speech, and TMDB has exactly that title. A title known from a scene or an actor is offered as a choice.
