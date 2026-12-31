@@ -48,11 +48,31 @@ jobs:
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_WATCH_WONDERS }}
+          INSTAGRAM_APP_ID: ${{ secrets.INSTAGRAM_APP_ID }}
+          INSTAGRAM_APP_SECRET: ${{ secrets.INSTAGRAM_APP_SECRET }}
+          META_WEBHOOK_VERIFY_TOKEN: ${{ secrets.META_WEBHOOK_VERIFY_TOKEN }}
+          TIKTOK_APP_ID: ${{ secrets.TIKTOK_APP_ID }}
+          TIKTOK_APP_SECRET: ${{ secrets.TIKTOK_APP_SECRET }}
         run: |
           test -n "$VERCEL_TOKEN" || { echo "::error::Add the repository secret VERCEL_TOKEN first."; exit 1; }
           rm -rf node_modules
+          URL=$(sed -n 's/^export const BACKEND_URL: string = "\(.*\)";$/\1/p' "$GITHUB_WORKSPACE/packages/shared/src/functions.ts")
+          # Each social platform is switched on by its own secrets.
+          SOCIAL=()
+          if [ -n "$INSTAGRAM_APP_ID" ] && [ -n "$INSTAGRAM_APP_SECRET" ] && [ -n "$META_WEBHOOK_VERIFY_TOKEN" ]; then
+            SOCIAL+=(--env META_INTEGRATION_ENABLED=true --env "INSTAGRAM_APP_ID=$INSTAGRAM_APP_ID" --env "INSTAGRAM_APP_SECRET=$INSTAGRAM_APP_SECRET" --env "META_WEBHOOK_VERIFY_TOKEN=$META_WEBHOOK_VERIFY_TOKEN")
+          fi
+          if [ -n "$TIKTOK_APP_ID" ] && [ -n "$TIKTOK_APP_SECRET" ]; then
+            SOCIAL+=(--env TIKTOK_INTEGRATION_ENABLED=true --env "TIKTOK_APP_ID=$TIKTOK_APP_ID" --env "TIKTOK_APP_SECRET=$TIKTOK_APP_SECRET")
+          fi
+          if [ ${#SOCIAL[@]} -gt 0 ]; then
+            # Made from a key that is already secret, so there is one thing less to set up. A new Firebase key means connecting the accounts again.
+            TOKEN_KEY=$(jq -j .private_key <<< "$KEY" | openssl dgst -sha256 -hmac watchmarks-social-tokens -binary | base64)
+            echo "::add-mask::$TOKEN_KEY"
+            SOCIAL+=(--env "SOCIAL_TOKEN_KEY=$TOKEN_KEY" --env "SOCIAL_OAUTH_REDIRECT_URI=$URL/socialOAuthCallback")
+          fi
           npx --yes vercel@69 deploy --prod --yes --project watchmarks-backend --create-if-missing --token "$VERCEL_TOKEN" \
-            --env NODEJS_HELPERS=0 --env GCLOUD_PROJECT=watch-wonders --env TMDB_API_KEY="$TMDB_API_KEY" \
+            --env NODEJS_HELPERS=0 --env GCLOUD_PROJECT=watch-wonders --env APP_URL=https://watch-wonders.web.app --env TMDB_API_KEY="$TMDB_API_KEY" "${SOCIAL[@]}" \
             ${YOUTUBE_API_KEY:+--env YOUTUBE_API_KEY="$YOUTUBE_API_KEY"} \
             ${GEMINI_API_KEY:+--env GEMINI_API_KEY="$GEMINI_API_KEY"} \
             --env FIREBASE_SERVICE_ACCOUNT="$(jq -c '{project_id, client_email, private_key}' <<< "$KEY")" > /dev/null
@@ -61,6 +81,19 @@ jobs:
           ADDRESS=$(api "/v9/projects/watchmarks-backend/domains${TEAM:+?teamId=$TEAM}" | jq -r '.domains[0].name')
           echo "Address: https://$ADDRESS"
           echo "address=https://$ADDRESS" >> "$GITHUB_OUTPUT"
+      - name: Let the owner connect the social accounts
+        if: github.event.label.name == 'deploy-backend'
+        env:
+          ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
+          KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_WATCH_WONDERS }}
+        run: |
+          test -n "$ADMIN_EMAIL" || exit 0
+          umask 077
+          printf '%s' "$KEY" > "$RUNNER_TEMP/key.json"
+          # The log of a public repository must not show the address or the account.
+          GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/key.json" node scripts/set-admin-claim.mjs "$ADMIN_EMAIL" > /dev/null 2>&1 \
+            || { rm -f "$RUNNER_TEMP/key.json"; echo "::error::ADMIN_EMAIL has no Watchmarks account."; exit 1; }
+          rm -f "$RUNNER_TEMP/key.json"
       - name: Try the live backend
         if: github.event.label.name == 'deploy-backend'
         env:

@@ -1,4 +1,5 @@
 import { detectSourcePlatform, extractSharedUrl, type SocialPlatform } from "@watchmarks/shared";
+import type { CaptureMedia } from "../capture/enqueue";
 
 export interface SocialEvent {
   platform: SocialPlatform;
@@ -9,10 +10,13 @@ export interface SocialEvent {
   senderId: string | null;
   senderName: string | null;
   text: string;
-  attachments: Array<{ type: string; url: string | null; title: string | null }>;
+  attachments: Array<{ type: string; url: string | null; title: string | null; mediaId?: string | null }>;
   mediaId: string | null;
   commentId: string | null;
   permalink: string | null;
+  /** TikTok answers a conversation, not a person. */
+  conversationId?: string;
+  messageId?: string;
 }
 
 type Json = Record<string, unknown>;
@@ -33,6 +37,7 @@ function parseMessage(platform: SocialPlatform, accountId: string, item: Json): 
       type: text(attachment.type, 40) ?? "unknown",
       url: text(record(attachment.payload).url, 4000),
       title: text(record(attachment.payload).title, 2000) ?? text(attachment.title, 2000),
+      mediaId: text(record(attachment.payload).ig_post_media_id, 200),
     })),
     mediaId: null, commentId: null, permalink: null,
   };
@@ -70,6 +75,8 @@ function parseChange(platform: SocialPlatform, accountId: string, change: Json):
 
 /** Reads a verified webhook body. Anything unknown is dropped, so new event types can't create saves. */
 export function parseMetaEvents(body: unknown): SocialEvent[] {
+  // Meta's examples for Instagram Login wrap the body in a list.
+  if (Array.isArray(body)) return body.slice(0, 100).flatMap((item) => (Array.isArray(item) ? [] : parseMetaEvents(item)));
   const root = record(body);
   const platform = root.object === "instagram" ? "instagram" : root.object === "page" ? "facebook" : null;
   if (!platform) return [];
@@ -78,7 +85,8 @@ export function parseMetaEvents(body: unknown): SocialEvent[] {
     if (!accountId) return [];
     return [
       ...list(entry.messaging).map((item) => parseMessage(platform, accountId, item)),
-      ...list(entry.changes).map((change) => parseChange(platform, accountId, change)),
+      // With Instagram Login the change can also stand in the entry itself.
+      ...[...list(entry.changes), entry].map((change) => parseChange(platform, accountId, change)),
     ].filter((event): event is SocialEvent => event !== null && event.senderId !== accountId);
   });
 }
@@ -103,7 +111,7 @@ export function decideAction(event: SocialEvent, commands: string[], accountUser
     if (code) return { type: "link", code: code.toUpperCase() };
     if (said.length === 1 && (first === "UNLINK" || first === "STOP")) return { type: "unlink" };
     if (said.length === 1 && first === "HELP") return { type: "help" };
-    const isShare = event.attachments.some((item) => /^(?:share|ig_post|ig_reel|reel|fallback|post|template)$/.test(item.type) && (item.url || item.title));
+    const isShare = event.attachments.some((item) => SHARED.test(item.type) && (item.url || item.title || item.mediaId));
     if (extractSharedUrl(null, event.text) || isShare) return { type: "save" };
     return isCommand && said.length > 1 ? { type: "save" } : { type: "ignore" };
   }
@@ -113,11 +121,15 @@ export function decideAction(event: SocialEvent, commands: string[], accountUser
   return isCommand && said.length <= 2 ? { type: "save" } : { type: "ignore" };
 }
 
-export interface SharedContent { url?: string; text?: string; title?: string }
+/** A picture is a screenshot of a title, as in the app. Voice notes, stickers and own videos are not. */
+const SHARED = /^(?:share|ig_post|ig_reel|reel|fallback|post|template|image)$/;
+
+export interface SharedContent { url?: string; text?: string; title?: string; media?: CaptureMedia }
+
 
 /**
  * Finds what a message shares. Meta often gives only a temporary file address for a
- * shared post; that is not the post's link, so it is never stored as one.
+ * shared post; that is not the post's link, so it is only used to look at the post.
  */
 export function contentFromMessage(event: SocialEvent, commands: string[]): SharedContent | null {
   const typed = extractSharedUrl(null, event.text);
@@ -127,6 +139,9 @@ export function contentFromMessage(event: SocialEvent, commands: string[]): Shar
   const url = typed ?? attached;
   const command = new RegExp(`^\\s*(?:${commands.map(escape).join("|")})\\b[:,-]?\\s*`, "i");
   const text = [event.text.replace(command, "").trim(), title && title !== event.text ? title : ""].filter(Boolean).join("\n").slice(0, 10_000);
-  if (!url && !text) return null;
-  return { ...(url ? { url } : {}), ...(text ? { text } : {}), ...(title ? { title: title.slice(0, 500) } : {}) };
+  const shown = event.attachments.find((item) => SHARED.test(item.type) && (item.url ? item.url.startsWith("https://") : event.messageId && item.mediaId));
+  const media: CaptureMedia | undefined = !shown || url ? undefined
+    : { key: shown.mediaId ?? event.eventId, ...(shown.url ? { url: shown.url } : { id: shown.mediaId!, messageId: event.messageId! }) };
+  if (!url && !text && !media) return null;
+  return { ...(media ? { media } : {}), ...(url ? { url } : {}), ...(text ? { text } : {}), ...(title ? { title: title.slice(0, 500) } : {}) };
 }

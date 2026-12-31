@@ -9,6 +9,8 @@ export interface SocialAccount {
   username: string | null;
   sealedToken: string;
   tokenExpiresAt: Timestamp | null;
+  /** TikTok only. */
+  sealedRefreshToken?: string;
   updatedAt: Timestamp;
 }
 
@@ -24,7 +26,7 @@ export async function readAccount(platform: SocialPlatform): Promise<SocialAccou
 
 export class GraphError extends Error {
   constructor(readonly status: number, readonly code: number | null) {
-    super(`Meta request failed (${status}${code ? `, code ${code}` : ""})`);
+    super(`Social request failed (${status}${code ? `, code ${code}` : ""})`);
     this.name = "GraphError";
   }
 }

@@ -5,16 +5,17 @@ import { onSchedule } from "firebase-functions/v2/scheduler";
 import { SocialPlatformSchema, type SocialPlatform } from "@watchmarks/shared";
 import { requireAdmin } from "../admin/auth";
 import { resolveAppUrl } from "../config";
-import { metaEnabled, socialConfig, socialSecrets } from "./config";
-import { finishConnection, refreshInstagramToken, startConnection } from "./connect";
+import { metaEnabled, platformEnabled, socialConfig, socialEnabled, socialSecrets, tiktokEnabled } from "./config";
+import { finishConnection, refreshConnections, startConnection } from "./connect";
 import { parseMetaEvents } from "./events";
 import { createLinkCode, socialStatus, unlinkUser } from "./link";
 import { processStoredEvent, storeEvents } from "./process";
+import { parseTikTokEvent, verifyTikTokSignature } from "./tiktok";
 import { safeEqual, verifySignature } from "./tokens";
 
 function platformFrom(request: CallableRequest<unknown>): SocialPlatform {
   const parsed = SocialPlatformSchema.safeParse((request.data as { platform?: unknown } | null)?.platform);
-  if (!parsed.success) throw new HttpsError("invalid-argument", "Choose Instagram or Facebook.");
+  if (!parsed.success) throw new HttpsError("invalid-argument", "Choose Instagram, Facebook or TikTok.");
   return parsed.data;
 }
 const userOf = (request: CallableRequest<unknown>): string => {
@@ -29,7 +30,7 @@ export const disconnectSocialAccount = onCall({ cors: true }, async (request) =>
   return { ok: true };
 });
 
-/** Everything below exists only when the operator has switched the Meta integration on. */
+/** Everything below exists only when the operator has switched an integration on. */
 export const metaWebhook = metaEnabled ? onRequest({ secrets: socialSecrets, timeoutSeconds: 30 }, async (request, response) => {
   const config = socialConfig();
   if (request.method === "GET") {
@@ -39,7 +40,7 @@ export const metaWebhook = metaEnabled ? onRequest({ secrets: socialSecrets, tim
     return;
   }
   if (request.method !== "POST") { response.sendStatus(405); return; }
-  if (!request.rawBody || !verifySignature(request.rawBody, request.get("x-hub-signature-256"), Object.values(config.appSecret))) {
+  if (!request.rawBody || !verifySignature(request.rawBody, request.get("x-hub-signature-256"), [config.appSecret.instagram, config.appSecret.facebook])) {
     response.sendStatus(401);
     return;
   }
@@ -48,7 +49,18 @@ export const metaWebhook = metaEnabled ? onRequest({ secrets: socialSecrets, tim
   response.status(200).send("EVENT_RECEIVED");
 }) : undefined;
 
-export const onSocialEvent = metaEnabled ? onDocumentCreated(
+export const tiktokWebhook = tiktokEnabled ? onRequest({ secrets: socialSecrets, timeoutSeconds: 30 }, async (request, response) => {
+  if (request.method !== "POST") { response.sendStatus(405); return; }
+  if (!request.rawBody || !verifyTikTokSignature(request.rawBody, request.get("tiktok-signature"), socialConfig().appSecret.tiktok)) {
+    response.sendStatus(401);
+    return;
+  }
+  const event = parseTikTokEvent(request.body);
+  if (event) await storeEvents([event]);
+  response.status(200).send("EVENT_RECEIVED");
+}) : undefined;
+
+export const onSocialEvent = socialEnabled ? onDocumentCreated(
   { document: "socialEvents/{eventId}", retry: true, secrets: socialSecrets, timeoutSeconds: 60 },
   async (event) => {
     // Give up on an event that keeps failing, instead of retrying it for days.
@@ -58,23 +70,26 @@ export const onSocialEvent = metaEnabled ? onDocumentCreated(
   },
 ) : undefined;
 
-export const startSocialConnection = metaEnabled ? onCall({ cors: true, secrets: socialSecrets }, async (request) => {
+export const startSocialConnection = socialEnabled ? onCall({ cors: true, secrets: socialSecrets }, async (request) => {
   const admin = requireAdmin(request);
-  return { url: await startConnection(admin, platformFrom(request), socialConfig()) };
+  const platform = platformFrom(request);
+  const config = socialConfig();
+  if (!platformEnabled(platform) || !config.appId[platform]) throw new HttpsError("failed-precondition", "The app keys for this platform have not been added yet.");
+  return { url: await startConnection(admin, platform, config) };
 }) : undefined;
 
-export const socialOAuthCallback = metaEnabled ? onRequest({ secrets: socialSecrets }, async (request, response) => {
+export const socialOAuthCallback = socialEnabled ? onRequest({ secrets: socialSecrets }, async (request, response) => {
   let result = "failed";
   try {
     const { state, code } = request.query;
     if (typeof state === "string" && typeof code === "string" && await finishConnection(state, code, socialConfig())) result = "connected";
   } catch (error) {
-    // Meta errors can echo a token, so only the type is logged.
+    // These errors can echo a token, so only the type is logged.
     logger.error("[social] connection failed", { error: error instanceof Error ? error.name : "unknown" });
   }
   response.redirect(303, `${resolveAppUrl()}/settings?social=${result}`);
 }) : undefined;
 
-export const refreshSocialTokens = metaEnabled ? onSchedule({ schedule: "every day 04:00", secrets: socialSecrets }, async () => {
-  await refreshInstagramToken(socialConfig());
+export const refreshSocialTokens = socialEnabled ? onSchedule({ schedule: "every day 04:00", secrets: socialSecrets }, async () => {
+  await refreshConnections(socialConfig());
 }) : undefined;

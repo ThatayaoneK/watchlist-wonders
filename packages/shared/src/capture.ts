@@ -11,7 +11,7 @@ export const CaptureBookmarkSurfaceSchema = z.enum([
   "manual",
 ]);
 
-/** Set only by the verified Meta webhook, never accepted from a client. */
+/** Set only by a verified webhook, never accepted from a client. */
 export const SocialCaptureSurfaceSchema = z.enum([
   "instagram_dm",
   "instagram_comment",
@@ -19,15 +19,16 @@ export const SocialCaptureSurfaceSchema = z.enum([
   "facebook_dm",
   "facebook_comment",
   "facebook_mention",
+  "tiktok_dm",
 ]);
 
-export const SocialPlatformSchema = z.enum(["instagram", "facebook"]);
+export const SocialPlatformSchema = z.enum(["instagram", "facebook", "tiktok"]);
 export type SocialPlatform = z.infer<typeof SocialPlatformSchema>;
 
-/** What the app may know about the optional Meta integration. Never holds a token. */
+/** What the app may know about the optional Watchmarks social accounts. Never holds a token. */
 export interface SocialConnectionStatus {
   platform: SocialPlatform;
-  /** False until the operator has connected the Watchmarks account to Meta. */
+  /** False until the operator has connected the Watchmarks account on that platform. */
   available: boolean;
   accountUsername: string | null;
   linked: boolean;

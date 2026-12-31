@@ -18,6 +18,8 @@ export interface ExtractionInput {
   typedTitle?: string | null;
   /** A screenshot the person shared. */
   image?: Picture | null;
+  /** Gets the picture or video of a post that was sent in a message. Only called when the words leave it open. */
+  loadImage?: (() => Promise<Picture | null>) | null;
 }
 
 export interface ExtractionDeps {
@@ -163,8 +165,9 @@ export async function extractContent(input: ExtractionInput, deps: ExtractionDep
     if (known) return { source, status: "matched", candidates: [known], confidence: 1, incomplete: false };
     const candidates = all.length ? await identifyTitles(client, source, all) : [];
     const fromText = outcome(source, candidates);
-    if (fromText.status === "matched" || !deps.recognise || (!input.url && !input.image)) return fromText;
-    return await lookAtPost(source, input, typed.length > 0, fromText, client, fetcher, deps.recognise);
+    if (fromText.status === "matched" || !deps.recognise || (!input.url && !input.image && !input.loadImage)) return fromText;
+    const image = input.image ?? await input.loadImage?.() ?? null;
+    return await lookAtPost(source, { ...input, image }, typed.length > 0, fromText, client, fetcher, deps.recognise);
   } catch (error) {
     if (error instanceof TmdbUnavailableError) return empty(true);
     throw error;

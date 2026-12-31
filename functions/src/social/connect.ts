@@ -1,15 +1,17 @@
 import { createHash, randomBytes } from "node:crypto";
 import { getFirestore, Timestamp } from "firebase-admin/firestore";
 import type { SocialPlatform } from "@watchmarks/shared";
-import type { SocialConfig } from "./config";
+import { platformEnabled, type SocialConfig } from "./config";
 import { accountRef, asAccount, graphHost, graphJson, readAccount, type GraphFetch, type SocialAccount } from "./graph";
+import { tiktokAccount, tiktokSignInUrl, tiktokToken } from "./tiktok";
 import { openToken, sealToken } from "./tokens";
 
-const SCOPES: Record<SocialPlatform, string> = {
+type MetaPlatform = Exclude<SocialPlatform, "tiktok">;
+const SCOPES: Record<MetaPlatform, string> = {
   instagram: "instagram_business_basic,instagram_business_manage_messages,instagram_business_manage_comments",
   facebook: "pages_show_list,pages_messaging,pages_manage_metadata,pages_read_engagement,pages_read_user_content",
 };
-const FIELDS: Record<SocialPlatform, string> = { instagram: "messages,comments", facebook: "messages,feed,mention" };
+const FIELDS: Record<MetaPlatform, string> = { instagram: "messages,comments", facebook: "messages,feed,mention" };
 const STATE_LIFETIME_MS = 10 * 60_000;
 const stateRef = (state: string) => getFirestore().doc(`socialOAuthStates/${createHash("sha256").update(state).digest("hex")}`);
 
@@ -17,6 +19,7 @@ const stateRef = (state: string) => getFirestore().doc(`socialOAuthStates/${crea
 export async function startConnection(adminUid: string, platform: SocialPlatform, config: SocialConfig): Promise<string> {
   const state = randomBytes(32).toString("base64url");
   await stateRef(state).set({ adminUid, platform, expiresAt: Timestamp.fromMillis(Date.now() + STATE_LIFETIME_MS) });
+  if (platform === "tiktok") return tiktokSignInUrl(state, config);
   const url = new URL(platform === "instagram" ? "https://www.instagram.com/oauth/authorize" : `https://www.facebook.com/${config.version}/dialog/oauth`);
   for (const [key, value] of Object.entries({ client_id: config.appId[platform], redirect_uri: config.redirectUri, response_type: "code", scope: SCOPES[platform], state })) url.searchParams.set(key, value);
   return url.toString();
@@ -58,6 +61,10 @@ export async function finishConnection(state: string, code: string, config: Soci
     return (saved.get("expiresAt") as Timestamp).toMillis() > Date.now() ? saved.get("platform") as SocialPlatform : null;
   });
   if (!platform) return null;
+  if (platform === "tiktok") {
+    await accountRef(platform).set(await tiktokAccount(code, config, request));
+    return platform;
+  }
   const found = await (platform === "instagram" ? instagramAccount : facebookAccount)(code, config, request);
   const account: SocialAccount = {
     platform, accountId: found.accountId, username: found.username,
@@ -78,4 +85,15 @@ export async function refreshInstagramToken(config: SocialConfig, request: Graph
   const next = await graphJson(request, `https://graph.instagram.com/refresh_access_token?${query({ grant_type: "ig_refresh_token", access_token: token })}`);
   await accountRef("instagram").update({ sealedToken: sealToken(String(next.access_token), config.tokenKey, context), tokenExpiresAt: seconds(next.expires_in), updatedAt: Timestamp.now() });
   return true;
+}
+
+/** Keeps both sign-ins alive when nobody has written for a while. Does nothing for a token that is still good. */
+export async function refreshConnections(config: SocialConfig, request: GraphFetch = fetch): Promise<void> {
+  const tiktok = platformEnabled("tiktok") ? await readAccount("tiktok") : null;
+  const results = await Promise.allSettled([
+    platformEnabled("instagram") ? refreshInstagramToken(config, request) : null,
+    tiktok ? tiktokToken(tiktok, { config, request }) : null,
+  ]);
+  const failed = results.find((result) => result.status === "rejected");
+  if (failed) throw failed.reason;
 }

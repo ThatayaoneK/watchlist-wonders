@@ -57,7 +57,7 @@ Each saved source and each matched title owns one key document at `users/{uid}/c
 | `android_share` | Android share sheet, stored on the phone first (see `android.md`) |
 | `pwa_share`, `web_paste`, `manual` | Web app, and Add in the Android app |
 | `import` | IMDb CSV, or the saved-items files from an Instagram or Facebook data download |
-| `instagram_*`, `facebook_*` | Verified Meta webhook only (see `meta-integration.md`) |
+| `instagram_*`, `facebook_*`, `tiktok_dm` | Verified platform webhook only (see `social-accounts.md`) |
 
 `captureShare` stays exported for old clients. Nothing in this repository calls it.
 
