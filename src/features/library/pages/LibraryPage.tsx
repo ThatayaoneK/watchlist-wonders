@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { FolderOpen, Loader2, Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useState } from "react";
 import { buildLibraryGroups } from "../model";
 import { useLibraryBookmarks } from "../useLibraryBookmarks";
 import { canLookUp } from "@watchmarks/shared/library";
@@ -9,6 +10,8 @@ import { LibraryRail } from "../components/LibraryRail";
 
 export default function LibraryPage() {
   const query = useLibraryBookmarks();
+  // Keeps the result on screen after the last item was filled in.
+  const [lookedUp, setLookedUp] = useState(false);
   const bookmarks = query.data?.pages.flatMap((page) => page.bookmarks) ?? [];
   const uniqueBookmarks = [...new Map(bookmarks.map((bookmark) => [bookmark.id, bookmark])).values()];
   const groups = buildLibraryGroups(uniqueBookmarks);
@@ -46,7 +49,7 @@ export default function LibraryPage() {
             <Button asChild variant="outline"><Link to="/search"><Search className="mr-2 h-4 w-4" />Search</Link></Button>
           </div>
         </div>
-        {(uniqueBookmarks.some(canLookUp) || query.hasNextPage) && <FindDetails known={uniqueBookmarks.some(canLookUp)} />}
+        {(lookedUp || uniqueBookmarks.some(canLookUp) || query.hasNextPage) && <FindDetails known={uniqueBookmarks.some(canLookUp)} onStart={() => setLookedUp(true)} />}
         <LibraryRail title="Continue Watching" bookmarks={groups.continueWatching} />
         <LibraryRail title="Recently Saved" bookmarks={groups.recentlySaved} />
         {groups.savedByGenreOrMood.map((group) => <LibraryRail key={group.title} title={group.title} bookmarks={group.bookmarks} />)}
