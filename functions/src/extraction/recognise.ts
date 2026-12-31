@@ -96,16 +96,21 @@ export async function recogniseTitles(source: SourceDetails, sharedText: string 
   const request = (media: object[]) => ({
     systemInstruction: { parts: [{ text: INSTRUCTIONS }] },
     contents: [{ role: "user", parts: [...media, caption] }],
-    generationConfig: { responseMimeType: "application/json", ...(videoId ? { mediaResolution: "MEDIA_RESOLUTION_LOW" } : {}) },
+    // More thinking made the first model answer too late for someone who is waiting.
+    generationConfig: { responseMimeType: "application/json", thinkingConfig: { thinkingLevel: "low" }, ...(videoId ? { mediaResolution: "MEDIA_RESOLUTION_LOW" } : {}) },
   });
   const video = videoId ? [{ fileData: { fileUri: `https://www.youtube.com/watch?v=${videoId}` }, videoMetadata: { startOffset: "0s", endOffset: `${VIDEO_SECONDS}s` } }] : [];
   let media: object[] = picture ? [{ inlineData: picture }] : video;
   const deadline = Date.now() + TIME_LIMIT_MS;
   for (const model of MODELS) {
+    const started = Date.now();
     const answer = await deps.ask(model, request(media), Math.max(1000, Math.min(TRY_LIMIT_MS, deadline - Date.now()))).catch(() => ({ status: 0, body: null }));
-    if (answer.status === 200) return parseAnswer(answer.body);
+    if (answer.status === 200) {
+      console.info(JSON.stringify({ severity: "INFO", message: "[recognise] answered", model, ms: Date.now() - started }));
+      return parseAnswer(answer.body);
+    }
     // The log has the status only. The caption and the key stay out of it.
-    console.warn(JSON.stringify({ severity: "WARNING", message: "[recognise] no answer", model, status: answer.status }));
+    console.warn(JSON.stringify({ severity: "WARNING", message: "[recognise] no answer", model, status: answer.status, ms: Date.now() - started }));
     if (answer.status === 401 || answer.status === 403 && !videoId) return null;
     // A private or blocked video cannot be watched, but its cover picture can still be seen.
     if (videoId && answer.status !== 429) {
