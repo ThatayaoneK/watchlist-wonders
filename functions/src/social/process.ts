@@ -76,6 +76,11 @@ export async function handleSocialEvent(event: SocialEvent, deps: { request?: Gr
   if (!account || account.accountId !== event.accountId) return "no_account";
   const action = decideAction(event, config.commands, account.username);
   if (action.type === "ignore") return "ignored";
+  if (!event.senderId && event.commentId) {
+    // A mention names the comment but not its writer. Without one, nothing can be saved for anybody.
+    const writer = await asAccount(account, `${encodeURIComponent(event.commentId)}?fields=from`, {}, { request: deps.request, config }).catch(() => null);
+    event = { ...event, senderId: string((writer?.from as { id?: unknown } | undefined)?.id) };
+  }
   if (!event.senderId) return "no_sender";
   const origin: CaptureOrigin = { platform: event.platform, accountId: account.accountId, senderId: event.senderId, ...(event.commentId ? { commentId: event.commentId } : {}), ...(event.conversationId ? { conversationId: event.conversationId } : {}) };
   const reply = (text: string) => sendSocialReply(origin, text, deps.request, config);

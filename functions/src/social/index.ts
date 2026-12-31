@@ -40,7 +40,7 @@ export const metaWebhook = metaEnabled ? onRequest({ secrets: socialSecrets, tim
     return;
   }
   if (request.method !== "POST") { response.sendStatus(405); return; }
-  if (!request.rawBody || !verifySignature(request.rawBody, request.get("x-hub-signature-256"), [config.appSecret.instagram, config.appSecret.facebook])) {
+  if (!request.rawBody || !verifySignature(request.rawBody, request.get("x-hub-signature-256"), [config.appSecret.instagram])) {
     response.sendStatus(401);
     return;
   }
@@ -74,7 +74,7 @@ export const startSocialConnection = socialEnabled ? onCall({ cors: true, secret
   const admin = requireAdmin(request);
   const platform = platformFrom(request);
   const config = socialConfig();
-  if (!platformEnabled(platform) || !config.appId[platform]) throw new HttpsError("failed-precondition", "The app keys for this platform have not been added yet.");
+  if (!platformEnabled(platform) || !config.appId[platform] || (platform === "instagram" && !config.instagramConfigId)) throw new HttpsError("failed-precondition", "The app keys for this platform have not been added yet.");
   return { url: await startConnection(admin, platform, config) };
 }) : undefined;
 

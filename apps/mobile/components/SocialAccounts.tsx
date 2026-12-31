@@ -63,7 +63,7 @@ export function SocialAccounts() {
         {item.linked && (
           <Text style={text.muted}>
             Send {account} a post, a link or a screenshot.
-            {item.platform !== "tiktok" && ` You can also mention it in a comment, or comment ${status.commands.join(" or ")} on one of its posts.`}
+            {item.platform !== "tiktok" && ` You can also comment ${status.commands.join(" or ")} on one of its posts.`}
           </Text>
         )}
       </View>

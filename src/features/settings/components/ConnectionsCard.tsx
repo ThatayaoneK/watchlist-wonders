@@ -62,7 +62,7 @@ export function ConnectionsCard() {
                 {item.linked && (
                   <p className="text-xs text-muted-foreground">
                     Send @{item.accountUsername ?? "watchmarks"} a post, a link or a screenshot.
-                    {item.platform !== "tiktok" && ` You can also mention it in a comment, or comment ${status.data.commands.join(" or ")} on one of its posts.`}
+                    {item.platform !== "tiktok" && ` You can also comment ${status.data.commands.join(" or ")} on one of its posts.`}
                   </p>
                 )}
               </div>

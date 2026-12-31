@@ -39,7 +39,7 @@ const Privacy = () => {
           <p className="text-muted-foreground">
             Connecting a social account is optional. We then store the account number and username the
             platform gives us, so that posts you send to the Watchmarks account reach your library. We
-            read only messages sent to that account, and comments that mention it or are on its posts.
+            read only messages sent to that account, and comments on its posts or that mention it.
             The message itself is deleted once it has been handled, and the link, caption and title you saved are kept in your library.
             We never ask for your social media password.
           </p>

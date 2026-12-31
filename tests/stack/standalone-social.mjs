@@ -7,7 +7,7 @@ const require = createRequire(import.meta.url);
 require("./fake-tmdb.cjs");
 Object.assign(process.env, {
   GCLOUD_PROJECT: "demo-watchmarks", TMDB_API_KEY: "test", YOUTUBE_API_KEY: "test", APP_URL: "https://app.example",
-  META_INTEGRATION_ENABLED: "true", INSTAGRAM_APP_ID: "ig", INSTAGRAM_APP_SECRET: "igs", META_WEBHOOK_VERIFY_TOKEN: "check-me",
+  META_INTEGRATION_ENABLED: "true", META_APP_ID: "meta", META_APP_SECRET: "igs", META_INSTAGRAM_CONFIG_ID: "conf", META_WEBHOOK_VERIFY_TOKEN: "check-me",
   TIKTOK_INTEGRATION_ENABLED: "true", TIKTOK_APP_ID: "tt", TIKTOK_APP_SECRET: "tts",
   SOCIAL_TOKEN_KEY: Buffer.alloc(32, 3).toString("base64"), SOCIAL_OAUTH_REDIRECT_URI: "https://backend.example/socialOAuthCallback",
 });
@@ -16,9 +16,9 @@ const sent = [];
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (url, init) => {
   const { hostname } = new URL(String(url?.url ?? url));
-  if (hostname !== "graph.instagram.com" && hostname !== "business-api.tiktok.com") return realFetch(url, init);
+  if (hostname !== "graph.facebook.com" && hostname !== "business-api.tiktok.com") return realFetch(url, init);
   if (init?.body) sent.push({ hostname, body: JSON.parse(init.body) });
-  return Response.json(hostname === "graph.instagram.com" ? { username: "ann" } : { code: 0, data: {} });
+  return Response.json(hostname === "graph.facebook.com" ? { username: "ann" } : { code: 0, data: {} });
 };
 const lib = "../../.firebase/backend-stage/lib/";
 const { createStandaloneApp } = require(`${lib}standalone.js`);
@@ -77,7 +77,7 @@ for (const [platform, send, save] of [
   await settle();
 }
 assert.deepEqual((await library()).map((item) => item.media.title).sort(), ["Dune", "Heat"]);
-assert.ok(sent.some((item) => item.hostname === "graph.instagram.com" && item.body.message.text.startsWith("Saved to Watchmarks.")));
+assert.ok(sent.some((item) => item.hostname === "graph.facebook.com" && item.body.message.text.startsWith("Saved to Watchmarks.")));
 assert.ok(sent.some((item) => item.hostname === "business-api.tiktok.com" && item.body.text?.body.startsWith("Saved to Watchmarks.")));
 assert.ok((await call("getSocialStatus")).result.connections.filter((item) => item.available).every((item) => item.linked && item.linkedUsername === "ann"));
 

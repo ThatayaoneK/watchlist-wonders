@@ -75,7 +75,7 @@ function parseChange(platform: SocialPlatform, accountId: string, change: Json):
 
 /** Reads a verified webhook body. Anything unknown is dropped, so new event types can't create saves. */
 export function parseMetaEvents(body: unknown): SocialEvent[] {
-  // Meta's examples for Instagram Login wrap the body in a list.
+  // Some of Meta's examples wrap the body in a list.
   if (Array.isArray(body)) return body.slice(0, 100).flatMap((item) => (Array.isArray(item) ? [] : parseMetaEvents(item)));
   const root = record(body);
   const platform = root.object === "instagram" ? "instagram" : root.object === "page" ? "facebook" : null;
@@ -85,7 +85,7 @@ export function parseMetaEvents(body: unknown): SocialEvent[] {
     if (!accountId) return [];
     return [
       ...list(entry.messaging).map((item) => parseMessage(platform, accountId, item)),
-      // With Instagram Login the change can also stand in the entry itself.
+      // In some of them the change stands in the entry itself.
       ...[...list(entry.changes), entry].map((change) => parseChange(platform, accountId, change)),
     ].filter((event): event is SocialEvent => event !== null && event.senderId !== accountId);
   });

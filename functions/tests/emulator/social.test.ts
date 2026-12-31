@@ -6,7 +6,7 @@ import { runCaptureJob } from "../../src/capture/captureBookmark";
 import type { Extraction, ExtractionInput } from "../../src/extraction";
 import { runDigest } from "../../src/digest";
 import { removeCollectionFromBookmarks } from "../../src/library/collections";
-import { finishConnection, refreshInstagramToken, startConnection } from "../../src/social/connect";
+import { finishConnection, startConnection } from "../../src/social/connect";
 import type { SocialConfig } from "../../src/social/config";
 import type { SocialEvent } from "../../src/social/events";
 import type { SocialAccount } from "../../src/social/graph";
@@ -20,8 +20,8 @@ if (!getApps().length) initializeApp({ projectId: "demo-watchmarks" });
 process.env.APP_URL = "https://app.example";
 const db = getFirestore();
 const config: SocialConfig = {
-  version: "v26.0", appId: { instagram: "ig-app", facebook: "fb-app", tiktok: "tt-app" }, appSecret: { instagram: "igs", facebook: "fbs", tiktok: "tts" },
-  verifyToken: "v", tokenKey: Buffer.alloc(32, 1).toString("base64"), redirectUri: "https://cb.example/x", commands: ["SAVE", "WATCHMARKS"],
+  version: "v26.0", appId: { instagram: "meta-app", facebook: "meta-app", tiktok: "tt-app" }, appSecret: { instagram: "igs", facebook: "fbs", tiktok: "tts" },
+  instagramConfigId: "conf", verifyToken: "v", tokenKey: Buffer.alloc(32, 1).toString("base64"), redirectUri: "https://cb.example/x", commands: ["SAVE", "WATCHMARKS"],
 };
 let uid = "";
 let sent: Array<{ url: string; body: { recipient: Record<string, string>; message: { text: string } } }> = [];
@@ -95,6 +95,16 @@ describe("social saves against Firestore", () => {
     expect((await captures())[0].get("raw")).toMatchObject({ url: "https://www.instagram.com/reel/XYZ/", sharedText: "Watch Arrival (2016)", surface: "instagram_comment" });
   });
 
+  it("saves nothing for a mention when Meta does not say who wrote it", async () => {
+    const senderId = randomUUID();
+    await link(senderId);
+    const mention = { kind: "mention" as const, senderId: null, mediaId: "m2", commentId: "c9" };
+    expect(await handleSocialEvent(event(mention), deps)).toBe("no_sender");
+    media = { ...media, from: { id: senderId } };
+    expect(await handleSocialEvent(event(mention), deps)).toBe("queued");
+    expect(await captures()).toHaveLength(1);
+  });
+
   it("asks for the link when Meta does not say which post it was", async () => {
     const senderId = randomUUID();
     await link(senderId);
@@ -135,26 +145,32 @@ describe("social saves against Firestore", () => {
 });
 
 describe("connecting the Watchmarks account", () => {
-  it("accepts a sign-in once, encrypts the token and renews it", async () => {
+  it("accepts a sign-in once and encrypts the token", async () => {
     const calls: string[] = [];
+    let accounts = [{ id: "77", username: "wm" }];
     const meta = (async (url: string) => {
       calls.push(url);
-      if (url.includes("api.instagram.com")) return Response.json({ data: [{ access_token: "short", user_id: "77" }] });
-      if (url.includes("ig_exchange_token")) return Response.json({ access_token: "long", expires_in: 100 });
-      if (url.includes("ig_refresh_token")) return Response.json({ access_token: "longer", expires_in: 5_184_000 });
-      if (url.includes("/me?")) return Response.json({ user_id: "77", username: "wm" });
+      if (url.includes("/oauth/access_token")) return Response.json({ access_token: "long", expires_in: 5_184_000 });
+      if (url.includes("/me/assigned_instagram_accounts")) return Response.json({ data: accounts });
       return Response.json({ success: true });
     }) as unknown as typeof fetch;
-    const state = new URL(await startConnection("admin", "instagram", config)).searchParams.get("state")!;
+    const begin = async () => new URL(await startConnection("admin", "instagram", config)).searchParams;
+    const params = await begin();
+    expect(params.get("config_id")).toBe("conf");
+    const state = params.get("state")!;
     expect(await finishConnection("forged", "code", config, meta)).toBeNull();
     expect(await finishConnection(state, "code", config, meta)).toBe("instagram");
     expect(await finishConnection(state, "code", config, meta)).toBeNull();
     const saved = await db.doc("socialAccounts/instagram").get();
     expect(JSON.stringify(saved.data())).not.toContain("\"long");
     expect(openToken(saved.get("sealedToken"), config.tokenKey, "instagram:77")).toBe("long");
-    expect(calls.some((url) => url.includes("/77/subscribed_apps"))).toBe(true);
-    expect(await refreshInstagramToken(config, meta)).toBe(true);
-    expect(await refreshInstagramToken(config, meta)).toBe(false);
+    expect(calls.at(-1)).toContain("/77/subscribed_apps?subscribed_fields=messages,comments,mentions");
+    // Two accounts would leave it open which one receives posts.
+    accounts = [...accounts, { id: "78", username: "other" }];
+    await expect(finishConnection((await begin()).get("state")!, "code", config, meta)).rejects.toThrow("exactly one");
+    // Once the sign-in has ended, the operator is offered to set it up again.
+    await saved.ref.update({ tokenExpiresAt: Timestamp.fromMillis(1) });
+    expect((await socialStatus(uid)).connections[0].available).toBe(false);
   });
 });
 

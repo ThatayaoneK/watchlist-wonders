@@ -3,7 +3,7 @@ import { getFirestore, Timestamp } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/v2/https";
 import { SocialPlatformSchema, type SocialLinkCodeResponse, type SocialPlatform, type SocialStatusResponse } from "@watchmarks/shared";
 import { parseCommands, platformEnabled } from "./config";
-import { readAccount } from "./graph";
+import { readUsableAccount } from "./graph";
 
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const CODE_LIFETIME_MS = 15 * 60_000;
@@ -27,7 +27,7 @@ export function chatUrl(platform: SocialPlatform, username: string | null): stri
  * they control both accounts, without giving Watchmarks a password or a login.
  */
 export async function createLinkCode(uid: string, platform: SocialPlatform): Promise<SocialLinkCodeResponse> {
-  const account = platformEnabled(platform) ? await readAccount(platform) : null;
+  const account = platformEnabled(platform) ? await readUsableAccount(platform) : null;
   if (!account) throw new HttpsError("failed-precondition", "This connection is not available yet. You can still share posts straight to Watchmarks.");
   const code = Array.from({ length: 8 }, () => ALPHABET[randomInt(ALPHABET.length)]).join("");
   const expiresAt = new Date(Date.now() + CODE_LIFETIME_MS);
@@ -73,7 +73,7 @@ export async function unlinkUser(uid: string, platform: SocialPlatform): Promise
 
 export async function socialStatus(uid: string): Promise<SocialStatusResponse> {
   const connections = await Promise.all(platforms.map(async (platform) => {
-    const [account, link] = platformEnabled(platform) ? await Promise.all([readAccount(platform), userLinkRef(uid, platform).get()]) : [null, null];
+    const [account, link] = platformEnabled(platform) ? await Promise.all([readUsableAccount(platform), userLinkRef(uid, platform).get()]) : [null, null];
     return {
       platform, available: account !== null, accountUsername: account?.username ?? null,
       linked: link?.exists ?? false, linkedUsername: (link?.get("username") as string | undefined) ?? null,
