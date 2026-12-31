@@ -57,7 +57,7 @@ export function SocialAccounts() {
           <View accessibilityLiveRegion="polite" style={styles.code}>
             <Text style={text.body}>Send this message to {account} within 15 minutes. Press and hold it to copy.</Text>
             <Text selectable style={styles.message}>{waiting.message}</Text>
-            {waiting.chatUrl && <Button icon="external-link" label={`Open ${NAMES[item.platform]}`} onPress={() => void Linking.openURL(waiting.chatUrl!).catch(() => setProblem(`${NAMES[item.platform]} could not be opened.`))} />}
+            {waiting.chatUrl && <Button kind="primary" icon="external-link" label={`Open ${NAMES[item.platform]}`} onPress={() => void Linking.openURL(waiting.chatUrl!).catch(() => setProblem(`${NAMES[item.platform]} could not be opened.`))} />}
           </View>
         )}
         {item.linked && (
