@@ -28,7 +28,7 @@ try {
   const search = await call("searchTitles", { query: "Inception" });
   report(search.body.result?.candidates?.some((item) => item.title === "Inception"), `Title search answers ${search.status}`);
 
-  for (const [url, title] of [["https://www.youtube.com/watch?v=n9xhJrPXop4", "Dune"], ["https://www.imdb.com/title/tt1375666/", "Inception"]]) {
+  for (const [url, title] of [["https://www.youtube.com/watch?v=HhesaQXLuRY", "Breaking Bad"], ["https://www.imdb.com/title/tt1375666/", "Inception"]]) {
     const captureId = randomUUID();
     const accepted = await call("captureBookmark", { requestId: captureId, url, surface: "web_paste", clientCapturedAt: new Date().toISOString() });
     let capture;
@@ -40,11 +40,14 @@ try {
     const item = id ? (await db.doc(`users/${uid}/bookmarks/${id}`).get()).data() : null;
     report(item?.media?.title === title && item.media.genres?.length > 0, `${url}: accepted ${accepted.status}, ${capture?.status}, "${item?.media?.title}", ${item?.media?.genres?.join("/")}`);
   }
+  // This trailer names no year, and there are several films called Dune, so the person has to choose.
+  const unclear = await call("enrich", { url: "https://www.youtube.com/watch?v=n9xhJrPXop4" });
+  report(unclear.body.result?.matchCandidates?.some((item) => item.title === "Dune"), `A trailer that fits several titles offers a choice of ${unclear.body.result?.matchCandidates?.length}`);
   const old = db.doc(`users/${uid}/bookmarks/old`);
-  await old.set({ user_id: uid, title: "youtube.com", type: "video", provider: "youtube", source_url: "https://www.youtube.com/watch?v=HhesaQXLuRY", status: "backlog", created_at: "2026-01-15T10:00:00.000Z" });
+  await old.set({ user_id: uid, title: "letterboxd.com", type: "movie", provider: "letterboxd", source_url: "https://letterboxd.com/film/parasite-2019/", status: "backlog", created_at: "2026-01-15T10:00:00.000Z" });
   const retry = await call("retryExtraction", { bookmarkId: "old" });
   const filled = (await old.get()).data();
-  report(filled.media?.title === "Breaking Bad", `Find titles on an old bookmark: ${retry.status} ${retry.body.result?.status ?? retry.body.error?.message}, "${filled.media?.title}"`);
+  report(filled.media?.title === "Parasite", `Find titles on an old bookmark: ${retry.status} ${retry.body.result?.status ?? retry.body.error?.message}, "${filled.media?.title}"`);
 } catch (error) {
   report(false, error instanceof Error ? error.message : "unknown error");
 } finally {
