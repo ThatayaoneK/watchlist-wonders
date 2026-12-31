@@ -1,6 +1,8 @@
 // Reads real links and looks them up in the real title database. Saves nothing and needs no sign-in.
 // TMDB_API_KEY=... node scripts/check-real-links.cjs   (after npm run stage:backend and an install in the stage)
 const { runExtraction } = require("../.firebase/backend-stage/lib/enrich.js");
+const { fetchUrl } = require("../.firebase/backend-stage/lib/enrichment/fetchUrl.js");
+const TIKTOK = "https://www.tiktok.com/@netflix/video/7267981440497782058";
 const cases = [
   ["YouTube trailer", { url: "https://www.youtube.com/watch?v=n9xhJrPXop4" }, "Dune"],
   ["YouTube series trailer", { url: "https://www.youtube.com/watch?v=HhesaQXLuRY" }, "Breaking Bad"],
@@ -21,6 +23,11 @@ const cases = [
 ];
 (async () => {
   let wrong = 0;
+  // Says why a site can't be read. A site can treat this machine and the live one differently.
+  for (const url of [`https://www.tiktok.com/oembed?url=${encodeURIComponent(TIKTOK)}`, TIKTOK, "https://en.wikipedia.org/w/api.php?action=query&format=json&titles=Inception"]) {
+    const answer = await fetchUrl(url, { maxRedirects: 5 }).then((r) => `${r.status} ${r.headers["content-type"]} ${r.body.length} bytes ${r.text().replace(/\s+/g, " ").slice(0, 120)}`, (error) => `${error.code ?? error.name} ${error.message}`);
+    console.log(`SITE  ${new URL(url).hostname}${new URL(url).pathname}: ${answer}`);
+  }
   console.log(`Pictures and videos are ${process.env.GEMINI_API_KEY ? "looked at" : "not looked at: no GEMINI_API_KEY"}.`);
   for (const [name, input, expected] of cases) {
     const result = await runExtraction({ url: null, text: null, title: null, typedTitle: null, ...input }).catch((error) => ({ status: `error ${error.name}`, candidates: [] }));
