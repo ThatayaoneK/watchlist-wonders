@@ -13,6 +13,15 @@ const TRAILER_PHRASE = `(?:${PROMO}\\s+)*(?:trailer|teaser(?:\\s+trailer)?|first
 const REVIEW_PHRASE = "(?:spoiler[- ]free\\s+|non[- ]spoiler\\s+|spoiler\\s+|movie\\s+|film\\s+|series\\s+|show\\s+|tv\\s+|honest\\s+)*(?:review|reaction|ending\\s+explained|explained|recap|breakdown|analysis)";
 const CLIP_PHRASE = `(?:${PROMO}\\s+)*(?:clip|scene|movie\\s+clip|featurette|behind\\s+the\\s+scenes)`;
 
+/** Words in title case, with the small words that titles contain. */
+const NAME = "(?:[\\p{Lu}\\p{N}][\\p{L}\\p{N}'’.:&!,-]*)(?:\\s+(?:[\\p{Lu}\\p{N}&][\\p{L}\\p{N}'’.:&!,-]*|of|the|and|a|an|in|on|to|at|for|from|with|vs\\.?|de|la|le|el))*";
+
+/** "In The Good Daughter" starts a sentence, but "In Bruges" is a title, so both readings are looked up. */
+const namesIn = (words: string): string[] => {
+  const rest = words.match(/^(?:In|From|On|Watch|Watching|With|When|After|Before|Why|If)\s+(?=[\p{Lu}\p{N}])(.+)$/u)?.[1];
+  return rest ? [rest, words] : [words];
+};
+
 export function sourceKindFromText(value: string | null, fallback: SourceKind): SourceKind {
   if (!value) return fallback;
   if (/\b(trailer|teaser|first look|sneak peek)\b/i.test(value) && !/\b(reaction|review|breakdown)\b/i.test(value)) return "trailer";
@@ -108,9 +117,13 @@ export function signalsFromTitle(value: string | null, options: Hint & { loose: 
     if (before) add(before[1].split(/\s*[|–—]\s*/)[0], "pattern");
   }
   // "Past Lives (2023)" with the title starting at a capital letter, digit or separator.
-  for (const match of text.matchAll(/((?:[\p{Lu}\p{N}][\p{L}\p{N}'’.:&!,-]*)(?:\s+(?:[\p{Lu}\p{N}&][\p{L}\p{N}'’.:&!,-]*|of|the|and|a|an|in|on|to|at|for|from|with|vs\.?|de|la|le|el))*)\s*[([]((?:18|19|20)\d{2})[)\]]/gu)) {
+  for (const match of text.matchAll(new RegExp(`(${NAME})\\s*[([]((?:18|19|20)\\d{2})[)\\]]`, "gu"))) {
     const year = validYear(match[2]);
-    if (year) signals.push(makeSignal(match[1], "pattern", text, { ...options, year }));
+    if (year) for (const name of namesIn(match[1])) signals.push(makeSignal(name, "pattern", text, { ...options, year }));
+  }
+  // "In The Good Daughter (Season 1, Episode 3), ..."
+  for (const match of text.matchAll(new RegExp(`(${NAME})\\s*[-–—|:,([]*\\s*((?:Season\\s+\\d{1,2}|S\\d{1,2}\\s?E\\d{1,3})\\b[^)\\].!?]{0,20})`, "gu"))) {
+    for (const name of namesIn(match[1])) signals.push(makeSignal(name, "pattern", match[2], { ...options, mediaType: "tv" }));
   }
   for (const match of text.matchAll(/["“]([^"”]{2,80})["”]|(?:^|\s)['‘]([^'’]{2,80})['’](?=\s|$|[.,!?])/g)) add(match[1] ?? match[2], "mention");
   if (options.loose) add(text, "mention");
