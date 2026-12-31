@@ -110,6 +110,22 @@ describe("social posts", () => {
     expect(wall).toMatchObject({ status: "unresolved", source: { title: null, platform: "instagram" } });
   });
 
+  it("finds a series that a caption names in the middle of a sentence", async () => {
+    const url = "https://www.instagram.com/reel/Cabc124/";
+    const caption = (words: string) => run({ url }, { "https://www.instagram.com": og(`Film Club on Instagram: &quot;${words}&quot;`) });
+    for (const words of [
+      "A kitchen may have rules. In The Bear (Season 1, Episode 3), Carmy faces criticism from Richie. Then he quits.",
+      "What a scene from The Bear S1E3 with everyone shouting",
+    ]) {
+      expect(await caption(words)).toMatchObject({ status: "matched", candidates: { 0: { tmdbId: 136315, episode: { season: 1, episode: 3 } } } });
+    }
+    // Four titles share this name. The caption is about a series, and only one of the series is known.
+    expect(await caption("A courtroom has rules, but a lawyer keeps asking. In The Good Daughter (Season 1, Episode 3), Miss Quinn faces the judge over her appearance."))
+      .toMatchObject({ status: "matched", candidates: { 0: { tmdbId: 7002 } } });
+    expect(await caption("Crying again. In Past Lives (2023), two friends meet")).toMatchObject({ status: "matched", candidates: { 0: { tmdbId: 666277 } } });
+    expect((await caption("My favourite Season 2 of life has started")).status).not.toBe("matched");
+  });
+
   it("reads X posts through oEmbed", async () => {
     const result = await run({ url: "https://x.com/a/status/99" }, { "https://publish.twitter.com/oembed": { html: "<blockquote><p lang=\"en\">Rewatched &quot;Parasite&quot; tonight</p>&mdash; A</blockquote>", author_name: "A" } });
     expect(result).toMatchObject({ status: "needs_selection", source: { author: "A", title: "Rewatched \"Parasite\" tonight" }, candidates: expect.objectContaining({ 0: expect.objectContaining({ tmdbId: 496243 }) }) });

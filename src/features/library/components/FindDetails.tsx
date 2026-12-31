@@ -12,14 +12,14 @@ import { retryExtraction } from "@/services/functions";
  * Reads the links of older items again, to add the titles, genres and posters they are missing.
  * `known` is false while only items that are not loaded yet could need it.
  */
-export function FindDetails({ known }: { known: boolean }) {
+export function FindDetails({ known, onStart }: { known: boolean; onStart: () => void }) {
   const client = useQueryClient();
   const [progress, setProgress] = useState<LookupProgress | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
   const run = async () => {
-    setBusy(true); setMessage(null); setProgress(null);
+    onStart(); setBusy(true); setMessage(null); setProgress(null);
     try {
       const ids = (await bookmarkService.getAllBookmarksPaginated()).filter(canLookUp).map((item) => item.id);
       setMessage(!ids.length ? "Nothing is missing." : lookupSummary(await lookUpAll(ids, retryExtraction, setProgress)));

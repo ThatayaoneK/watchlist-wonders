@@ -39,3 +39,14 @@ Then install the new Android app.
 ## Going back
 
 Redeploy hosting, functions and rules from the previous commit. The new fields on saved items are optional, so nothing needs converting.
+
+## Running the backend without Firebase billing
+
+Google runs no functions for a project without a billing account. Until there is one, the same code can run on Vercel's free plan (personal use only). Sign-in, the library and the website stay on Firebase.
+
+1. Add the repository secrets `VERCEL_TOKEN` and `TMDB_API_KEY` (and `YOUTUBE_API_KEY` if you have one). The Firebase key that is already a secret is copied to Vercel; none of them reach the website or the app.
+2. Label a pull request `check-links` to read real links, or `deploy-backend` to also put the backend live and try it.
+3. Put the printed address in `BACKEND_URL` in `packages/shared/src/functions.ts` and under `connect-src` in `firebase.json`.
+4. Label the pull request `deploy-website`, and build a new app.
+
+Sharing, the daily digest, reminders, clean-up after deleting, Meta and the admin pages need Firebase functions and do not run there. To move back, deploy as described above, empty `BACKEND_URL`, and deploy the website and app again.

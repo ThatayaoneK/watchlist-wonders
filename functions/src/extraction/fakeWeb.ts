@@ -19,6 +19,9 @@ export const CATALOG: Row[] = [
   { id: 136315, media_type: "tv", title: "The Bear", date: "2022-06-23", votes: 1200 },
   { id: 500, media_type: "movie", title: "The Bear", date: "1988-10-19", votes: 700 },
   { id: 496243, media_type: "movie", title: "Parasite", original: "기생충", date: "2019-05-30", votes: 18000 },
+  { id: 7001, media_type: "tv", title: "The Good Daughter", date: "2012-01-01", votes: 1 },
+  { id: 7002, media_type: "tv", title: "The Good Daughter", date: "2026-10-01", votes: 62, overview: "Sisters Charlotte and Samantha Quinn have spent twenty-eight years trying to piece together the lives fractured by a single night of violence." },
+  { id: 7003, media_type: "movie", title: "The Good Daughter", date: "2026-02-01", votes: 8 },
   { id: 900, media_type: "movie", title: "Home", date: "2015-03-18", votes: 3000 },
 ];
 

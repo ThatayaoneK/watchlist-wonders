@@ -1,0 +1,181 @@
+name: Backend on Vercel
+
+# For as long as the Firebase project has no billing. Runs only when someone with write access adds a label to a pull request:
+#   check-links      reads real links with the real title database and changes nothing
+#   deploy-backend   puts the backend on Vercel and tries it as a temporary person, who is deleted again
+#   deploy-website   puts the website on Firebase Hosting
+#   check-live       uses the live website and the app as a temporary person, who is deleted again
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-${{ github.event.label.name }}
+  cancel-in-progress: false
+
+jobs:
+  backend:
+    name: Backend
+    if: (github.event.label.name == 'check-links' || github.event.label.name == 'deploy-backend') && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+      YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: The TMDB key must be there
+        run: test -n "$TMDB_API_KEY" || { echo "::error::Add the repository secret TMDB_API_KEY first."; exit 1; }
+      - run: npm ci
+      - run: npm run stage:backend
+      - run: npm install --prefix .firebase/backend-stage --omit=dev --ignore-scripts --no-audit --no-fund
+      - name: Read real links
+        run: node scripts/check-real-links.cjs | grep -v '"severity"'
+      - name: Put the backend on Vercel
+        id: vercel
+        if: github.event.label.name == 'deploy-backend'
+        working-directory: .firebase/backend-stage
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_WATCH_WONDERS }}
+        run: |
+          test -n "$VERCEL_TOKEN" || { echo "::error::Add the repository secret VERCEL_TOKEN first."; exit 1; }
+          rm -rf node_modules
+          npx --yes vercel@69 deploy --prod --yes --project watchmarks-backend --create-if-missing --token "$VERCEL_TOKEN" \
+            --env NODEJS_HELPERS=0 --env GCLOUD_PROJECT=watch-wonders --env TMDB_API_KEY="$TMDB_API_KEY" \
+            ${YOUTUBE_API_KEY:+--env YOUTUBE_API_KEY="$YOUTUBE_API_KEY"} \
+            --env FIREBASE_SERVICE_ACCOUNT="$(jq -c '{project_id, client_email, private_key}' <<< "$KEY")" > /dev/null
+          api() { curl -sf -H "Authorization: Bearer $VERCEL_TOKEN" "https://api.vercel.com$1"; }
+          TEAM=$(api /v2/user | jq -r '.user.defaultTeamId // empty')
+          ADDRESS=$(api "/v9/projects/watchmarks-backend/domains${TEAM:+?teamId=$TEAM}" | jq -r '.domains[0].name')
+          echo "Address: https://$ADDRESS"
+          echo "address=https://$ADDRESS" >> "$GITHUB_OUTPUT"
+      - name: Try the live backend
+        if: github.event.label.name == 'deploy-backend'
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_WATCH_WONDERS }}
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+        run: |
+          npm install --prefix .firebase/backend-stage --omit=dev --ignore-scripts --no-audit --no-fund
+          node scripts/check-live-backend.mjs "${{ steps.vercel.outputs.address }}"
+
+  website:
+    name: Website
+    if: github.event.label.name == 'deploy-website' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+      VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+      VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+      VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+      VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+      VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+      VITE_FIREBASE_MEASUREMENT_ID: ${{ secrets.VITE_FIREBASE_MEASUREMENT_ID }}
+      VITE_FIREBASE_VAPID_KEY: ${{ secrets.VITE_FIREBASE_VAPID_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: The website must point at a backend that runs
+        run: |
+          URL=$(sed -n 's/^export const BACKEND_URL: string = "\(.*\)";$/\1/p' packages/shared/src/functions.ts)
+          test -n "$URL" && grep -q "$URL" firebase.json && curl -sf "$URL" | jq -e '.ok and .tmdb'
+      - name: Website
+        env:
+          KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_WATCH_WONDERS }}
+        run: |
+          umask 077
+          printf '%s' "$KEY" > "$RUNNER_TEMP/key.json"
+          GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/key.json" npx firebase deploy --project watch-wonders --non-interactive --only hosting
+      - if: always()
+        run: rm -f "$RUNNER_TEMP/key.json"
+
+  check-website:
+    name: Use the live website
+    if: github.event.label.name == 'check-live' && github.event.pull_request.head.repo.full_name == github.repository
+    # The installed Playwright version has no Chromium for newer Ubuntu images.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_WATCH_WONDERS }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run stage:backend
+      - run: npm install --prefix .firebase/backend-stage --omit=dev --ignore-scripts --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/live/website.mjs
+
+  check-app:
+    name: Use the app with the live project
+    if: github.event.label.name == 'check-live' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+      VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+      VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+      VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+      VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+      VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - run: npm ci
+      - run: npm run stage:backend
+      - run: npm install --prefix .firebase/backend-stage --omit=dev --ignore-scripts --no-audit --no-fund
+      - name: Build the app
+        working-directory: apps/mobile
+        run: |
+          npx expo prebuild --platform android --no-install
+          cd android && ./gradlew assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon --console=plain
+      - name: Allow hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Use the app
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_WATCH_WONDERS }}
+        with:
+          api-level: 34
+          target: default
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          disable-animations: true
+          script: |
+            adb install -r apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+            node tests/live/app.mjs

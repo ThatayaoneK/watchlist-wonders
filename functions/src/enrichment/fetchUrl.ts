@@ -37,6 +37,14 @@ export class SafeFetchError extends Error {
 
 const redirectStatuses = new Set([301, 302, 303, 307, 308]);
 
+/** Connects only to addresses that were already checked. Node 20 and later ask for all of them at once. */
+export function pinnedLookup(addresses: ReadonlyArray<{ address: string; family: number }>): LookupFunction {
+  return (_hostname, options, callback) => {
+    if (options.all) callback(null, addresses.map(({ address, family }) => ({ address, family })));
+    else callback(null, addresses[0].address, addresses[0].family);
+  };
+}
+
 export async function fetchUrl(input: string, options: FetchUrlOptions = {}): Promise<FetchedUrl> {
   const maxRedirects = options.maxRedirects ?? 3;
   const maxBytes = options.maxBytes ?? 2 * 1024 * 1024;
@@ -56,12 +64,9 @@ export async function fetchUrl(input: string, options: FetchUrlOptions = {}): Pr
         dnsTimer = setTimeout(() => reject(new SafeFetchError("DNS resolution timed out.", "total_timeout")), remaining);
       }),
     ]).finally(() => clearTimeout(dnsTimer));
-    const pinned = validated.addresses[0];
     const result = await new Promise<FetchedUrl>((resolve, reject) => {
       const transport = validated.url.protocol === "https:" ? https : http;
-      const lookup: LookupFunction = (_hostname, _options, callback) => {
-        callback(null, pinned.address, pinned.family);
-      };
+      const lookup = pinnedLookup(validated.addresses);
       const request = transport.request(validated.url, {
         method: "GET",
         headers: {

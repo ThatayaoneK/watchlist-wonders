@@ -24,6 +24,8 @@ export default function LibraryScreen() {
   const params = useLocalSearchParams<{ collection?: string }>();
   const { items, collections, failed, retry } = useLibrary();
   const [search, setSearch] = useState("");
+  // Keeps the result on screen after the last item was filled in.
+  const [lookedUp, setLookedUp] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
   const [filters, setFilters] = useState<LibraryFilters>({});
   const [sort, setSort] = useState<LibrarySort>("newest");
@@ -97,7 +99,7 @@ export default function LibraryScreen() {
                   <Feather name="chevron-right" size={20} color={color.muted} />
                 </Pressable>
               )}
-              {browsing && bookmarks.some(canLookUp) && <FindDetails bookmarks={bookmarks} />}
+              {browsing && (lookedUp || bookmarks.some(canLookUp)) && <FindDetails bookmarks={bookmarks} onStart={() => setLookedUp(true)} />}
               {browsing && watching.length > 0 && (
                 <View style={{ gap: space.md }}>
                   <Text accessibilityRole="header" style={text.heading}>Continue watching</Text>
@@ -125,14 +127,14 @@ export default function LibraryScreen() {
 }
 
 /** Reads the links of older items again, to add the titles, genres and posters they are missing. */
-function FindDetails({ bookmarks }: { bookmarks: Bookmark[] }) {
+function FindDetails({ bookmarks, onStart }: { bookmarks: Bookmark[]; onStart: () => void }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("Read the links again for titles and genres.");
   const run = async () => {
-    setBusy(true); setMessage("Starting");
+    onStart(); setBusy(true); setMessage("Starting");
     try {
       const ids = bookmarks.filter(canLookUp).map((item) => item.id);
-      setMessage(lookupSummary(await lookUpAll(ids, retryExtraction, ({ done, total }) => setMessage(`Checked ${done} of ${total}. Keep Watchmarks open.`))));
+      setMessage(!ids.length ? "Nothing is missing." : lookupSummary(await lookUpAll(ids, retryExtraction, ({ done, total }) => setMessage(`Checked ${done} of ${total}. Keep Watchmarks open.`))));
     } catch (error) { setMessage(errorText(error, "The lookup service didn't answer. Nothing was changed. Please try again later.")); }
     setBusy(false);
   };
