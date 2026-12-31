@@ -13,7 +13,7 @@ const db = getFirestore();
 const uid = `backend-check-${randomUUID()}`;
 let failed = 0;
 const report = (good, text) => { if (!good) failed += 1; console.log(`${good ? "PASS" : "FAIL"}  ${text}`); };
-const post = async (url, body, headers = {}) => {
+const send = async (url, body, headers = {}) => {
   const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
   return { status: response.status, body: await response.json().catch(() => ({})) };
 };
@@ -21,9 +21,9 @@ try {
   const health = await fetch(base).then((response) => response.json());
   report(health.ok && health.tmdb, `The backend answers and has a TMDB key (YouTube key: ${health.youtube})`);
   const customToken = await getAuth().createCustomToken(uid);
-  const session = await post(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=${process.env.VITE_FIREBASE_API_KEY}`, { token: customToken, returnSecureToken: true }, { referer: "https://watch-wonders.web.app/" });
+  const session = await send(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=${process.env.VITE_FIREBASE_API_KEY}`, { token: customToken, returnSecureToken: true }, { referer: "https://watch-wonders.web.app/" });
   if (!session.body.idToken) throw new Error(`Sign-in failed: ${session.body.error?.message}`);
-  const call = (name, data) => post(`${base}/${name}`, { data }, { authorization: `Bearer ${session.body.idToken}` });
+  const call = (name, data) => send(`${base}/${name}`, { data }, { authorization: `Bearer ${session.body.idToken}` });
 
   const search = await call("searchTitles", { query: "Inception" });
   report(search.body.result?.candidates?.some((item) => item.title === "Inception"), `Title search answers ${search.status}`);
@@ -43,6 +43,9 @@ try {
   // This trailer names no year, and there are several films called Dune, so the person has to choose.
   const unclear = await call("enrich", { url: "https://www.youtube.com/watch?v=n9xhJrPXop4" });
   report(unclear.body.result?.matchCandidates?.some((item) => item.title === "Dune"), `A trailer that fits several titles offers a choice of ${unclear.body.result?.matchCandidates?.length}`);
+  const post = await call("enrich", { url: "https://www.instagram.com/reel/DgyvqyJz0hF/?gwpx=test" });
+  const seen = post.body.result ?? {};
+  console.log(`POST  Instagram reel: ${seen.resolutionStatus}, by ${seen.sourceAuthor}, picture ${Boolean(seen.posterUrl)}, says ${JSON.stringify(seen.sourceTitle ?? null)}; found ${seen.matchCandidates?.map((item) => item.title).join(", ") || "no title"}`);
   const old = db.doc(`users/${uid}/bookmarks/old`);
   await old.set({ user_id: uid, title: "letterboxd.com", type: "movie", provider: "letterboxd", source_url: "https://letterboxd.com/film/parasite-2019/", status: "backlog", created_at: "2026-01-15T10:00:00.000Z" });
   const retry = await call("retryExtraction", { bookmarkId: "old" });
