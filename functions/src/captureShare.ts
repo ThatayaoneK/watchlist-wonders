@@ -10,9 +10,8 @@ import {
 } from "@watchmarks/shared";
 import {
   runEnrichmentRequest,
-  tmdbApiKey,
   type EnrichResponse,
-  youtubeApiKey,
+  extractionSecrets,
 } from "./enrich";
 import { incrementMetric } from "./admin/metrics";
 import { convertBookmarkToV2 } from "./bookmarkV2";
@@ -362,7 +361,7 @@ async function recordCaptureMetrics(surface: CaptureSurface, status: CaptureStat
 }
 
 export const captureShare = onCall<CaptureShareRequest, Promise<CaptureShareResult>>(
-  { memory: "256MiB", timeoutSeconds: 30, secrets: [youtubeApiKey, tmdbApiKey] },
+  { memory: "256MiB", timeoutSeconds: 60, secrets: extractionSecrets },
   async (request) => {
     if (!request.auth) {
       throw new HttpsError("unauthenticated", "Authentication required.");

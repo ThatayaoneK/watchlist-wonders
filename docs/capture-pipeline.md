@@ -31,6 +31,16 @@ The canonical boundaries are deterministic and tested with labeled fixtures:
 
 Scores retain title, year, and media-type components for diagnosis. Provider fixtures live under `functions/src/fixtures/providers/v1` and cover valid, missing metadata, redirect, region restriction, deleted content, rate limiting, markup change, and malicious input cases.
 
+## When the text does not name the title
+
+With a `GEMINI_API_KEY`, a link whose text gives no certain match is also looked at (`functions/src/extraction/recognise.ts`). Gemini gets the post's public cover picture and caption, or for YouTube the first 150 seconds of the public video. Instagram, Facebook and TikTok do not offer the video itself, so only their cover is used. Nothing is downloaded around a login or a block.
+
+- The answer is only a suggestion of a name. Every title is looked up on TMDB, and details always come from there.
+- It is matched automatically only when the post itself names one title, in writing or speech, and TMDB has exactly that title. A title known from a scene or an actor is offered as a choice.
+- A named title that TMDB lacks is accepted when exactly one English Wikipedia article has that name and says it is a film or series of that year. Such an item has no genres and `resolution.provider` is null.
+- Without a key, or when the free amount is used up, the link is saved as before. "Find missing details" tries again later.
+- On the free tier Google may use what is sent to improve its products. Only public post content is sent, plus the text shared with it. No account details are sent.
+
 ## Duplicates
 
 Each saved source and each matched title owns one key document at `users/{uid}/captureKeys/{sha256}`, written in the same transaction as the bookmark. Two captures of the same thing can therefore never both create an item, even at the same moment. A duplicate capture keeps its own receipt, so the history still shows how it arrived.

@@ -38,7 +38,7 @@ jq -r '[(.functions // [])[] | .serviceConfig.secretEnvironmentVariables // [] |
 jq -r '(.functions // [])[] | select(.state != "ACTIVE") | "\(.name|split("/")|last): \(.stateMessages // [] | map(.type) | join(","))"' /tmp/functions.json
 
 echo "== Secrets"
-for S in TMDB_API_KEY YOUTUBE_API_KEY RESEND_API_KEY; do
+for S in TMDB_API_KEY YOUTUBE_API_KEY GEMINI_API_KEY RESEND_API_KEY; do
   echo "$S: $(get "https://secretmanager.googleapis.com/v1/projects/$P/secrets/$S/versions?filter=state:ENABLED" | jq -r 'if .error then "error \(.error.status)" else "\((.versions // []) | length) enabled version(s)" end')"
 done
 

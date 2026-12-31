@@ -8,18 +8,27 @@ const cases = [
   ["Letterboxd page", { url: "https://letterboxd.com/film/parasite-2019/" }, "Parasite"],
   ["Netflix page", { url: "https://www.netflix.com/title/80057281" }, "Stranger Things"],
   ["Instagram reel", { url: "https://www.instagram.com/reel/DgyvqyJz0hF/?gwpx=test" }, "The Good Daughter"],
+  ["TikTok, hashtag", { url: "https://www.tiktok.com/@netflix/video/7267981440497782058" }, "BEEF"],
+  ["TikTok, hashtag in a sentence", { url: "https://www.tiktok.com/@netflix/video/7503537740814814506" }, "Nonnas"],
+  ["TikTok, among hashtags", { url: "https://www.tiktok.com/@netflix/video/7267239255016131886" }, "Painkiller"],
+  ["TikTok, long caption", { url: "https://www.tiktok.com/@netfli804/video/7521531668897778957" }, "The Rookie"],
+  ["TikTok, scene", { url: "https://www.tiktok.com/@sunshine.em2/video/7191112088272588058" }, "The Menu"],
+  ["Facebook video", { url: "https://www.facebook.com/primemovies/videos/forever-watching-this-scene-every-time-it-comes-up-the-notebook/4286911434858904/" }, "The Notebook"],
+  ["Facebook video, other wording", { url: "https://www.facebook.com/bfmamatalk/videos/just-saw-this-clip-on-the-movie-the-internship-and-had-to-share/802460039802415/" }, "The Internship"],
   ["Shared text", { url: null, text: "You have to watch Interstellar (2014)" }, "Interstellar"],
   ["Typed name", { url: null, typedTitle: "The Dark Knight" }, "The Dark Knight"],
   ["Typed series", { url: null, typedTitle: "Squid Game" }, "Squid Game"],
 ];
 (async () => {
   let wrong = 0;
+  console.log(`Pictures and videos are ${process.env.GEMINI_API_KEY ? "looked at" : "not looked at: no GEMINI_API_KEY"}.`);
   for (const [name, input, expected] of cases) {
     const result = await runExtraction({ url: null, text: null, title: null, typedTitle: null, ...input }).catch((error) => ({ status: `error ${error.name}`, candidates: [] }));
     const [first] = result.candidates;
     const good = result.status === "matched" && first?.title === expected;
-    if (!good) wrong += 1;
-    console.log(`${good ? "PASS" : "LOOK"}  ${name}: ${result.status}${result.incomplete ? " (title database not reachable)" : ""}, ${first ? `${first.title} (${first.year}), ${first.details?.genres?.join("/") ?? "no genres"}` : "no title"}; expected ${expected}`);
+    const offered = !good && result.candidates.some((item) => item.title === expected);
+    if (!good && !offered) wrong += 1;
+    console.log(`${good ? "PASS" : offered ? "PASS (offered as a choice)" : "LOOK"}  ${name}: ${result.status}${result.incomplete ? " (title database not reachable)" : ""}, ${first ? `${first.title} (${first.year}), ${first.details?.genres?.join("/") ?? "no genres"}` : "no title"}; expected ${expected}. Post: ${JSON.stringify((result.source?.title ?? "not readable").slice(0, 90))}, picture ${Boolean(result.source?.thumbnailUrl)}`);
   }
-  console.log(`${cases.length - wrong} of ${cases.length} found their title.`);
+  console.log(`${cases.length - wrong} of ${cases.length} found or offered their title.`);
 })();

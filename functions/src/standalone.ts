@@ -50,7 +50,7 @@ export async function createStandaloneApp({ runInBackground, retryDelaysMs = [2_
   const app = express();
   app.disable("x-powered-by");
   app.get("/", (_request, response) => {
-    response.json({ ok: true, tmdb: Boolean(process.env.TMDB_API_KEY), youtube: Boolean(process.env.YOUTUBE_API_KEY) });
+    response.json({ ok: true, tmdb: Boolean(process.env.TMDB_API_KEY), youtube: Boolean(process.env.YOUTUBE_API_KEY), pictures: Boolean(process.env.GEMINI_API_KEY) });
   });
   app.use(express.json({ limit: "1mb" }));
   for (const name of SERVED) app.all(`/${name}`, (request, response) => { void functions[name](request, response); });
