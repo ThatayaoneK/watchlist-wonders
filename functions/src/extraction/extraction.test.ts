@@ -119,6 +119,9 @@ describe("social posts", () => {
     ]) {
       expect(await caption(words)).toMatchObject({ status: "matched", candidates: { 0: { tmdbId: 136315, episode: { season: 1, episode: 3 } } } });
     }
+    // Four titles share this name. The caption is about a series, and only one of the series is known.
+    expect(await caption("A courtroom has rules, but a lawyer keeps asking. In The Good Daughter (Season 1, Episode 3), Miss Quinn faces the judge over her appearance."))
+      .toMatchObject({ status: "matched", candidates: { 0: { tmdbId: 7002 } } });
     expect(await caption("Crying again. In Past Lives (2023), two friends meet")).toMatchObject({ status: "matched", candidates: { 0: { tmdbId: 666277 } } });
     expect((await caption("My favourite Season 2 of life has started")).status).not.toBe("matched");
   });

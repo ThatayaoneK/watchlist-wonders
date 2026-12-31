@@ -19,6 +19,12 @@ await temporaryPerson(async ({ email, password, library }) => {
     await until("Breaking Bad in the library", async () => withDetails(await library(), "Breaking Bad"), 60);
     await see("Breaking Bad");
   });
+  await step("Sharing an Instagram reel saves the series its caption names", async () => {
+    shell("input keyevent KEYCODE_HOME");
+    share({ text: "https://www.instagram.com/reel/DgyvqyJz0hF/?gwpx=test" });
+    await until("The Good Daughter in the library", async () => withDetails(await library(), "The Good Daughter"), 60);
+    await see("The Good Daughter");
+  });
   await step("Find missing details fills in an old bookmark", async () => {
     await tap("Find missing details");
     await see("Checked", 60);

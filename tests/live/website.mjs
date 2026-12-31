@@ -22,14 +22,17 @@ await temporaryPerson(async ({ email, password, library }) => {
     await page.getByText(/^Checked \d+\. /).waitFor({ timeout: 45_000 });
     report(withDetails(await library(), "Parasite"), `Find missing details: ${(await library()).map((item) => item.media?.title ?? item.title)}`);
 
-    await page.goto(`${SITE}/new`);
-    await page.getByPlaceholder(/youtube.com/).fill("https://www.youtube.com/watch?v=HhesaQXLuRY");
-    await page.getByText("Breaking Bad").first().waitFor({ timeout: 30_000 }).catch(() => undefined);
-    const title = await page.getByLabel("Title *").inputValue({ timeout: 5_000 }).catch(() => "not shown");
-    report(title === "Breaking Bad", `A pasted link fills in the title: ${title}`);
-    await page.getByRole("button", { name: /Save/ }).last().click({ timeout: 10_000 });
-    await page.waitForURL("**/b/**", { timeout: 30_000 });
-    report(withDetails(await library(), "Breaking Bad"), `Saving opens the item, with its genres: ${(await library()).map((item) => `${item.media?.title} ${item.media?.genres}`)}`);
+    for (const [url, expected] of [["https://www.youtube.com/watch?v=HhesaQXLuRY", "Breaking Bad"], ["https://www.instagram.com/reel/DgyvqyJz0hF/?gwpx=test", "The Good Daughter"]]) {
+      await page.goto(`${SITE}/new`);
+      await page.getByPlaceholder(/youtube.com/).fill(url);
+      await page.getByText(expected).first().waitFor({ timeout: 30_000 }).catch(() => undefined);
+      const title = await page.getByLabel("Title *").inputValue({ timeout: 5_000 }).catch(() => "not shown");
+      report(title === expected, `${url} fills in the title: ${title}`);
+      await page.getByRole("button", { name: /Save/ }).last().click({ timeout: 10_000 });
+      await page.waitForURL("**/b/**", { timeout: 30_000 });
+      const saved = (await library()).find((item) => item.media?.title === expected);
+      report(saved?.media.genres?.length > 0, `Saving opens the item: ${saved?.media.title} (${saved?.media.releaseYear}), ${saved?.media.type}, ${saved?.media.genres}`);
+    }
   } catch (error) {
     report(false, `${error.message.split("\n")[0]} at ${page.url()}`);
     console.log((await page.locator("body").innerText().catch(() => "")).slice(0, 800));

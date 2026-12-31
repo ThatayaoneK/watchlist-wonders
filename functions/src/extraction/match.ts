@@ -76,7 +76,10 @@ export function rankTitles(scored: ScoredTitle[]): ScoredTitle[] {
     const current = best.get(key);
     if (!current || strengthAdjusted(entry) > strengthAdjusted(current)) best.set(key, entry);
   }
-  const ranked = [...best.values()].sort((a, b) => strengthAdjusted(b) - strengthAdjusted(a) || b.item.voteCount - a.item.voteCount);
+  const ranked = [...best.values()].sort((a, b) => {
+    const evidence = withoutOverview(b) - withoutOverview(a);
+    return Math.abs(evidence) > 0.0001 ? evidence : namesakeOrder(b) - namesakeOrder(a) || b.item.voteCount - a.item.voteCount;
+  });
   const top = ranked[0];
   if (!top) return [];
 
@@ -103,5 +106,11 @@ export function rankTitles(scored: ScoredTitle[]): ScoredTitle[] {
 function strengthAdjusted(entry: ScoredTitle): number {
   return entry.score + { structured: 0.02, pattern: 0.01, mention: 0 }[entry.signal.strength];
 }
+
+const withoutOverview = (entry: ScoredTitle): number => strengthAdjusted(entry) - entry.breakdown.overview * 0.03;
+
+/** Between namesakes, a title people know goes before one that nobody rated and that has no description to compare. */
+const namesakeOrder = (entry: ScoredTitle): number =>
+  entry.breakdown.overview * 0.03 + Math.min(4, Math.log10(entry.item.voteCount + 1)) * 0.02;
 
 export const isAutomatic = (score: number): boolean => score >= AUTO_MATCH_THRESHOLD;
