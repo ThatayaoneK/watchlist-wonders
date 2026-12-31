@@ -2,6 +2,7 @@ package app.watchmarks.shareinbox
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -22,27 +23,39 @@ object ShareQueue {
 
   /** Takes the share out of the intent, so that recreating the screen can't save it twice. */
   fun consume(context: Context, intent: Intent?) {
-    if (intent == null || intent.action != Intent.ACTION_SEND || intent.type?.startsWith("text/") != true) return
+    if (intent == null || intent.action != Intent.ACTION_SEND) return
+    val isImage = intent.type?.startsWith("image/") == true
+    if (!isImage && intent.type?.startsWith("text/") != true) return
     val fromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
     if (!fromHistory) {
+      val id = UUID.randomUUID().toString()
       add(
         context,
+        id,
+        // Read now, because the permission to read the picture ends with this screen.
+        isImage && SharedImages.store(context, id, streamOf(intent)),
         intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.take(MAX_TEXT),
-        (intent.getCharSequenceExtra(Intent.EXTRA_TITLE) ?: intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT))?.toString()?.take(MAX_TITLE),
+        // The title of a picture is its file name.
+        if (isImage) null else (intent.getCharSequenceExtra(Intent.EXTRA_TITLE) ?: intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT))?.toString()?.take(MAX_TITLE),
       )
     }
     intent.action = Intent.ACTION_MAIN
+    intent.removeExtra(Intent.EXTRA_STREAM)
     intent.removeExtra(Intent.EXTRA_TEXT)
     intent.removeExtra(Intent.EXTRA_TITLE)
     intent.removeExtra(Intent.EXTRA_SUBJECT)
   }
 
+  @Suppress("DEPRECATION")
+  private fun streamOf(intent: Intent): Uri? = intent.getParcelableExtra(Intent.EXTRA_STREAM)
+
   @Synchronized
-  private fun add(context: Context, text: String?, title: String?) {
+  private fun add(context: Context, id: String, image: Boolean, text: String?, title: String?) {
     val shares = read(context)
     shares.put(
       JSONObject()
-        .put("id", UUID.randomUUID().toString())
+        .put("id", id)
+        .put("image", image)
         .put("text", text ?: JSONObject.NULL)
         .put("title", title ?: JSONObject.NULL)
         .put("receivedAt", System.currentTimeMillis()),
@@ -60,6 +73,7 @@ object ShareQueue {
         "id" to share.getString("id"),
         "text" to if (share.isNull("text")) null else share.getString("text"),
         "title" to if (share.isNull("title")) null else share.getString("title"),
+        "image" to share.optBoolean("image"),
         "receivedAt" to share.getLong("receivedAt").toDouble(),
       )
     }

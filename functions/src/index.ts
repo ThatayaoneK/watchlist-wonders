@@ -8,7 +8,7 @@ import { recomputeAllImportance } from "./intelligence/importance";
 import { runReclusteringForAllUsers } from "./intelligence/cluster";
 import { resurfaceAllUsers } from "./intelligence/resurface";
 import { lookUpOldBookmark } from "./capture/resolveTitle";
-import { youtubeApiKey } from "./enrich";
+import { extractionSecrets } from "./enrich";
 import type { PipelineBookmark } from "./pipeline/types";
 
 if (!getApps().length) {
@@ -125,7 +125,7 @@ export const onBookmarkCreated = onDocumentCreated(
 export const retroactivePipeline = onSchedule(
   {
     schedule: "every 4 hours",
-    secrets: [tmdbApiKey, youtubeApiKey],
+    secrets: extractionSecrets,
     timeoutSeconds: 540,
     memory: "1GiB",
   },

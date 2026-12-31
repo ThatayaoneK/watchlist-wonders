@@ -17,5 +17,7 @@ class ShareInboxModule : Module() {
 
     Function("pending") { ShareQueue.list(context) }
     Function("remove") { ids: List<String> -> ShareQueue.remove(context, ids) }
+    AsyncFunction("image") { id: String -> SharedImages.read(context, id) }
+    AsyncFunction("removeImage") { id: String -> SharedImages.remove(context, id) }
   }
 }

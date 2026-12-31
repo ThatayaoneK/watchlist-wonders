@@ -10,9 +10,8 @@ import {
 } from "@watchmarks/shared";
 import {
   runEnrichmentRequest,
-  tmdbApiKey,
   type EnrichResponse,
-  youtubeApiKey,
+  extractionSecrets,
 } from "./enrich";
 import { incrementMetric } from "./admin/metrics";
 import { convertBookmarkToV2 } from "./bookmarkV2";
@@ -143,7 +142,7 @@ export function fallbackTitle(sourceUrl: string | null, provider: string, shared
 }
 
 export function resolveCaptureStatus(result: EnrichResponse): CaptureStatus {
-  if (result.resolutionStatus === "matched" && !result.requiresUserSelection && result.tmdbId) {
+  if (result.resolutionStatus === "matched" && !result.requiresUserSelection) {
     return "auto_saved";
   }
   if ((result.matchCandidates?.length ?? 0) > 0) {
@@ -362,7 +361,7 @@ async function recordCaptureMetrics(surface: CaptureSurface, status: CaptureStat
 }
 
 export const captureShare = onCall<CaptureShareRequest, Promise<CaptureShareResult>>(
-  { memory: "256MiB", timeoutSeconds: 30, secrets: [youtubeApiKey, tmdbApiKey] },
+  { memory: "256MiB", timeoutSeconds: 60, secrets: extractionSecrets },
   async (request) => {
     if (!request.auth) {
       throw new HttpsError("unauthenticated", "Authentication required.");
@@ -387,7 +386,7 @@ export const captureShare = onCall<CaptureShareRequest, Promise<CaptureShareResu
     const result = await runEnrichmentRequest(enrichmentInput);
     const status = resolveCaptureStatus(result);
     const canonicalUrl = status === "auto_saved"
-      ? tmdbCanonicalUrl(result)
+      ? tmdbCanonicalUrl(result) ?? result.canonicalUrl ?? extractedUrl
       : result.canonicalUrl ?? extractedUrl;
     const duplicate = await findDuplicate({
       uid,

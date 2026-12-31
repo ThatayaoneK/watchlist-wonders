@@ -4,12 +4,16 @@ import * as logger from "firebase-functions/logger";
 import { extractSharedUrl, type SourceKind } from "@watchmarks/shared";
 import { UnsafeUrlError, validateExternalUrl } from "./enrichment/ssrfGuard";
 import { extractContent, type Extraction, type ExtractionInput, type TitleCandidate } from "./extraction";
+import { geminiClient, loadPicture } from "./extraction/recognise";
 import { redactError, redactUrlForLog } from "./lib/logSafety";
 import type { ConfidenceBand, ResolutionStatus } from "./resolution/scoring";
 import { outcomeForScore } from "./resolution/scoreCandidates";
 
 export const youtubeApiKey = defineSecret("YOUTUBE_API_KEY");
 export const tmdbApiKey = defineSecret("TMDB_API_KEY");
+export const geminiApiKey = defineSecret("GEMINI_API_KEY");
+/** Everything runExtraction reads. */
+export const extractionSecrets = [youtubeApiKey, tmdbApiKey, geminiApiKey];
 
 export interface TmdbMatchCandidate {
   tmdbId: number;
@@ -92,7 +96,7 @@ export function toMatchCandidate(candidate: TitleCandidate): TmdbMatchCandidate 
 
 /** Until a title is matched, the response describes the source itself and never a guess. */
 export function toEnrichResponse(extraction: Extraction): EnrichResponse {
-  const { source, status, confidence } = extraction;
+  const { source, status, confidence, web } = extraction;
   const candidates = extraction.candidates.map(toMatchCandidate);
   const match = status === "matched" ? candidates[0] : undefined;
   const outcome = outcomeForScore(confidence);
@@ -100,17 +104,17 @@ export function toEnrichResponse(extraction: Extraction): EnrichResponse {
   const isVideo = ["trailer", "review", "clip", "video"].includes(source.kind) && (source.platform === "youtube" || source.durationSeconds !== null)
     || source.platform === "tiktok";
   return {
-    title: match?.title ?? optional(source.title),
-    description: match?.description ?? optional(source.description),
-    posterUrl: match?.posterUrl ?? optional(source.thumbnailUrl),
+    title: match?.title ?? web?.title ?? optional(source.title),
+    description: match?.description ?? optional(web?.description) ?? optional(source.description),
+    posterUrl: match?.posterUrl ?? optional(web?.posterUrl) ?? optional(source.thumbnailUrl),
     backdropUrl: match?.backdropUrl,
-    runtimeMinutes: match?.runtimeMinutes ?? (!match && source.durationSeconds ? Math.max(1, Math.round(source.durationSeconds / 60)) : undefined),
-    releaseYear: match?.releaseYear,
-    contentType: match?.contentType ?? (isVideo ? "video" : undefined),
-    mediaType: match?.mediaType ?? "unknown",
+    runtimeMinutes: match?.runtimeMinutes ?? (!match && !web && source.durationSeconds ? Math.max(1, Math.round(source.durationSeconds / 60)) : undefined),
+    releaseYear: match?.releaseYear ?? optional(web?.year),
+    contentType: match?.contentType ?? (web ? (web.mediaType === "tv" ? "series" : "movie") : isVideo ? "video" : undefined),
+    mediaType: match?.mediaType ?? web?.mediaType ?? "unknown",
     provider: source.platform,
     tmdbId: match?.tmdbId,
-    canonicalUrl: match ? `https://www.themoviedb.org/${match.mediaType}/${match.tmdbId}` : optional(source.canonicalUrl ?? (source.url || null)),
+    canonicalUrl: match ? `https://www.themoviedb.org/${match.mediaType}/${match.tmdbId}` : web?.url ?? optional(source.canonicalUrl ?? (source.url || null)),
     genres: match?.genres,
     voteAverage: match?.voteAverage,
     matchConfidence: band,
@@ -134,7 +138,11 @@ const secret = (param: { value(): string }): string | null => {
 
 /** Runs extraction with the deployed provider keys. */
 export async function runExtraction(input: ExtractionInput): Promise<Extraction> {
-  return extractContent(input, { tmdbApiKey: secret(tmdbApiKey), youtubeApiKey: secret(youtubeApiKey) });
+  const gemini = secret(geminiApiKey);
+  return extractContent(input, {
+    tmdbApiKey: secret(tmdbApiKey), youtubeApiKey: secret(youtubeApiKey),
+    recognise: gemini ? { ask: geminiClient(gemini), loadPicture } : null,
+  });
 }
 
 export async function runEnrichmentRequest(data: { url?: unknown; title?: unknown }): Promise<EnrichResponse> {
@@ -154,7 +162,7 @@ export async function runEnrichmentRequest(data: { url?: unknown; title?: unknow
 }
 
 export const enrich = onCall(
-  { memory: "256MiB", timeoutSeconds: 30, secrets: [youtubeApiKey, tmdbApiKey] },
+  { memory: "256MiB", timeoutSeconds: 60, secrets: extractionSecrets },
   async (request) => {
     if (!request.auth) throw new HttpsError("unauthenticated", "Authentication required.");
     try {

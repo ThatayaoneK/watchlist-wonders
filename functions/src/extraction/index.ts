@@ -1,12 +1,13 @@
 import { isShortLink, type SourceKind } from "@watchmarks/shared";
 import { safeFetcher } from "./http";
 import { yearFrom } from "./html";
-import { rankTitles, scoreTitle, type ScoredTitle } from "./match";
+import { CONFIRM_CAP, rankTitles, scoreTitle, type ScoredTitle } from "./match";
 import { extractFromProvider } from "./providers";
+import { findOnWikipedia, recogniseTitles, type Picture, type RecogniseDeps, type WebTitle } from "./recognise";
 import { signalsFromShareText, signalsFromTitle, sourceKindFromText, structuredSignal } from "./signals";
 import { createTmdbClient, TmdbUnavailableError, type TmdbClient, type TmdbDetails, type TmdbEpisode, type TmdbTitle } from "./tmdb";
 import type { Fetcher, KnownIds, SourceDetails, TitleSignal } from "./types";
-import { outcomeForScore } from "../resolution/scoreCandidates";
+import { AUTO_MATCH_THRESHOLD, outcomeForScore } from "../resolution/scoreCandidates";
 
 export interface ExtractionInput {
   url?: string | null;
@@ -15,12 +16,16 @@ export interface ExtractionInput {
   title?: string | null;
   /** Typed by the person, so it is a title and not a caption. */
   typedTitle?: string | null;
+  /** A screenshot the person shared. */
+  image?: Picture | null;
 }
 
 export interface ExtractionDeps {
   fetcher?: Fetcher;
   tmdbApiKey: string | null;
   youtubeApiKey: string | null;
+  /** Looks at the picture or video when the text does not settle the title. Off without a key. */
+  recognise?: RecogniseDeps | null;
 }
 
 export interface TitleCandidate extends TmdbTitle {
@@ -36,6 +41,8 @@ export interface Extraction {
   /** Ordered best first. Only offered when a person could plausibly pick from it. */
   candidates: TitleCandidate[];
   confidence: number;
+  /** Set, with no candidates, when a matched title is on Wikipedia but not in the title database. */
+  web?: WebTitle | null;
   /** True when the title database could not be reached, so trying again can help. */
   incomplete: boolean;
 }
@@ -88,6 +95,33 @@ function mergeSignals(...groups: TitleSignal[][]): TitleSignal[] {
   });
 }
 
+function outcome(source: SourceDetails, candidates: TitleCandidate[]): Extraction {
+  const confidence = candidates[0]?.score ?? 0;
+  return { source, status: outcomeForScore(confidence), candidates, confidence, incomplete: false };
+}
+
+/** The text left it open, so the picture or video is looked at, and what is seen there is checked like any other title. */
+async function lookAtPost(
+  source: SourceDetails, input: ExtractionInput, typed: boolean, fromText: Extraction, client: TmdbClient, fetcher: Fetcher, recognise: RecogniseDeps,
+): Promise<Extraction> {
+  const seen = await recogniseTitles(source, input.text ?? input.title ?? null, recognise, input.image);
+  // A screenshot says nothing without the model, so the capture waits and tries again.
+  if (!seen) return input.image && !fromText.candidates.length ? { ...fromText, incomplete: true } : fromText;
+  if (!seen.length) return fromText;
+  const found = await identifyTitles(client, source, seen.flatMap((title) => (title.originalTitle && title.originalTitle !== title.title ? [title, { ...title, title: title.originalTitle }] : [title])));
+  const exact = found.filter((item) => item.breakdown.title >= 0.98 && item.breakdown.year > 0);
+  // A post that names several titles, or a title the person typed, is for the person to settle.
+  const automatic = seen.length === 1 && !typed;
+  if (automatic && exact.length && outcomeForScore(found[0].score) === "matched") return outcome(source, found);
+  if (automatic && !exact.length) {
+    const web = await findOnWikipedia(fetcher, seen[0]);
+    if (web) return { source, status: "matched", candidates: [], confidence: AUTO_MATCH_THRESHOLD, web, incomplete: false };
+  }
+  const offered = new Map([...(exact.length ? exact : found), ...fromText.candidates].map((item) => [`${item.mediaType}:${item.tmdbId}`, item] as const).reverse());
+  const candidates = [...offered.values()].reverse().slice(0, MAX_CANDIDATES).map((item) => ({ ...item, score: Math.min(item.score, CONFIRM_CAP) }));
+  return outcome(source, candidates);
+}
+
 /** The one extraction path used by every capture method, preview and retry. */
 export async function extractContent(input: ExtractionInput, deps: ExtractionDeps): Promise<Extraction> {
   const fetcher = deps.fetcher ?? safeFetcher;
@@ -127,10 +161,10 @@ export async function extractContent(input: ExtractionInput, deps: ExtractionDep
   try {
     const known = await resolveKnownId(client, ids, all);
     if (known) return { source, status: "matched", candidates: [known], confidence: 1, incomplete: false };
-    if (!all.length) return empty(false);
-    const candidates = await identifyTitles(client, source, all);
-    const confidence = candidates[0]?.score ?? 0;
-    return { source, status: outcomeForScore(confidence), candidates, confidence, incomplete: false };
+    const candidates = all.length ? await identifyTitles(client, source, all) : [];
+    const fromText = outcome(source, candidates);
+    if (fromText.status === "matched" || !deps.recognise || (!input.url && !input.image)) return fromText;
+    return await lookAtPost(source, input, typed.length > 0, fromText, client, fetcher, deps.recognise);
   } catch (error) {
     if (error instanceof TmdbUnavailableError) return empty(true);
     throw error;

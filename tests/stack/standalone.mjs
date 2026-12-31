@@ -49,6 +49,18 @@ await createStandaloneApp({ runInBackground: (work) => background.push(work) });
 await call("captureBookmark", { ...capture, requestId: randomUUID() });
 await Promise.all(background);
 assert.deepEqual((await library()).map((item) => item.media.title).sort(), ["Dune", "Heat"]);
+
+// A screenshot is saved as an item of its own, and the picture is not kept.
+const { runCaptureJob } = require("../../.firebase/backend-stage/lib/capture/captureBookmark.js");
+const image = { mimeType: "image/jpeg", data: "/9j/AAAA" };
+setCaptureStarter(() => undefined);
+await enqueueCapture(localId, { requestId: randomUUID(), surface: "android_share", clientCapturedAt: new Date().toISOString(), image });
+const [job] = (await getFirestore().collection("captureJobs").where("uid", "==", localId).where("state", "==", "queued").get()).docs;
+assert.equal(job.get("request.image.data"), image.data);
+assert.ok(!JSON.stringify((await getFirestore().collection(`users/${localId}/captures`).get()).docs.map((item) => item.data())).includes(image.data));
+await runCaptureJob(job.ref);
+assert.equal((await job.ref.get()).get("request.image"), undefined);
+assert.equal((await library()).length, 3);
 server.close();
 console.log("The backend works outside Firebase.");
 process.exit(0);

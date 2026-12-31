@@ -24,7 +24,7 @@ const config: ExpoConfig = {
     package: "com.watchmarks.app",
     versionCode: Number(process.env.ANDROID_VERSION_CODE) || 1,
     // Received by modules/share-inbox, which stores each share before the app reads it.
-    intentFilters: [{ action: "SEND", data: [{ mimeType: "text/plain" }], category: ["DEFAULT"] }],
+    intentFilters: [{ action: "SEND", data: [{ mimeType: "text/plain" }, { mimeType: "image/*" }], category: ["DEFAULT"] }],
     // The project template asks for these, but nothing in the app uses them.
     blockedPermissions: ["READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE", "SYSTEM_ALERT_WINDOW"].map((name) => `android.permission.${name}`),
     // Only needed for push notifications. Everything else works without it.

@@ -25,6 +25,7 @@ jobs:
     env:
       TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
       YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -53,6 +54,7 @@ jobs:
           npx --yes vercel@69 deploy --prod --yes --project watchmarks-backend --create-if-missing --token "$VERCEL_TOKEN" \
             --env NODEJS_HELPERS=0 --env GCLOUD_PROJECT=watch-wonders --env TMDB_API_KEY="$TMDB_API_KEY" \
             ${YOUTUBE_API_KEY:+--env YOUTUBE_API_KEY="$YOUTUBE_API_KEY"} \
+            ${GEMINI_API_KEY:+--env GEMINI_API_KEY="$GEMINI_API_KEY"} \
             --env FIREBASE_SERVICE_ACCOUNT="$(jq -c '{project_id, client_email, private_key}' <<< "$KEY")" > /dev/null
           api() { curl -sf -H "Authorization: Bearer $VERCEL_TOKEN" "https://api.vercel.com$1"; }
           TEAM=$(api /v2/user | jq -r '.user.defaultTeamId // empty')

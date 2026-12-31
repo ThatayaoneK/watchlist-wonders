@@ -2,6 +2,7 @@ import { BookmarkV2Schema, CaptureMatchCandidateSchema, MAX_BOOKMARK_COLLECTIONS
 import type { DocumentData, Timestamp } from "firebase-admin/firestore";
 import { toMatchCandidate, type TmdbMatchCandidate } from "../enrich";
 import type { Extraction } from "../extraction";
+import type { WebTitle } from "../extraction/recognise";
 import type { SourceDetails } from "../extraction/types";
 import type { NormalizedCapture } from "./normalizeCapture";
 
@@ -49,6 +50,14 @@ export function sourceMedia(source: SourceDetails, url: string | null): Bookmark
     backdropUrl: null,
     releaseYear: null,
     runtimeMinutes: source.durationSeconds ? Math.min(10000, Math.max(1, Math.round(source.durationSeconds / 60))) : null,
+  };
+}
+
+/** A title that only Wikipedia knows. It has no genres or runtime there, so those stay empty. */
+export function webMedia(title: WebTitle): BookmarkV2["media"] {
+  return {
+    type: title.mediaType === "tv" ? "series" : "movie", title: title.title.slice(0, 300), posterUrl: httpUrl(title.posterUrl), backdropUrl: null,
+    releaseYear: title.year, runtimeMinutes: null, description: title.description,
   };
 }
 
@@ -128,7 +137,7 @@ export function resolutionFields(extraction: Extraction): BookmarkV2["resolution
     confidence: extraction.confidence,
     version: LOOKUP_VERSION,
     candidates: candidates as unknown as Record<string, unknown>[],
-    selectedBy: match ? "auto" : null,
+    selectedBy: extraction.status === "matched" ? "auto" : null,
   };
 }
 
@@ -143,7 +152,7 @@ export function buildBookmark(input: {
   const { uid, captureId, capture, extraction, now } = input;
   const candidates = extraction.candidates.map(toMatchCandidate);
   const match = extraction.status === "matched" ? candidates[0] : undefined;
-  const media = match ? candidateMedia(match) : sourceMedia(extraction.source, capture.url);
+  const media = match ? candidateMedia(match) : extraction.web ? webMedia(extraction.web) : sourceMedia(extraction.source, capture.url);
   // "Dune (2021)" is how a person asks for Dune. The year is already a field of its own.
   const typed = capture.titleOverride;
   const asksForMatch = match && typed?.replace(/\s*\(\d{4}\)\s*$/, "").trim().toLowerCase() === media.title.toLowerCase();
@@ -153,7 +162,7 @@ export function buildBookmark(input: {
     ownerId: uid,
     source: {
       originalUrl: capture.url,
-      canonicalUrl: match ? candidateCanonicalUrl(match) : httpUrl(extraction.source.canonicalUrl) ?? capture.url,
+      canonicalUrl: match ? candidateCanonicalUrl(match) : httpUrl(extraction.web?.url) ?? httpUrl(extraction.source.canonicalUrl) ?? capture.url,
       platform: extraction.source.platform,
       rawTitle: (capture.sharedTitle ?? extraction.source.title)?.slice(0, 500) ?? null,
       capturedAt: now,

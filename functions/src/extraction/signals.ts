@@ -139,6 +139,9 @@ export function signalsFromCaption(caption: string | null): TitleSignal[] {
   const signals: Array<TitleSignal | null> = [];
   for (const line of lines.slice(0, 40)) {
     signals.push(...signalsFromTitle(line, { loose: false }));
+    // "the movie The Internship". The words before make it a title, but where it ends is a guess.
+    const introduced = line.match(new RegExp(`\\b(?:movie|film|series|show|drama)\\s+(?:called\\s+|named\\s+)?["“']?(${NAME})`, "u"))?.[1];
+    if (introduced) for (const words of new Set([introduced, introduced.replace(/(?:\s+(?:of|the|and|a|an|in|on|to|at|for|from|with))+$/u, "")])) signals.push(makeSignal(words, "mention", line));
     const label = line.match(/(?:^|\s)(?:🎬|🎥|🍿|📺|🎞️?|(?:movie|film|series|show|title)(?:\s+name)?\s*[:=–-])\s*([^|\n#]{2,80})/iu)?.[1];
     if (label) signals.push(makeSignal(label, "mention", line));
   }

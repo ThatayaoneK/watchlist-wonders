@@ -12,13 +12,13 @@ import {
   type TitleSearchResponse,
 } from "@watchmarks/shared";
 import { incrementMetric } from "../admin/metrics";
-import { runExtraction, tmdbApiKey, toMatchCandidate, youtubeApiKey, type TmdbMatchCandidate } from "../enrich";
+import { extractionSecrets, runExtraction, tmdbApiKey, toMatchCandidate, type TmdbMatchCandidate } from "../enrich";
 import { safeFetcher } from "../extraction/http";
 import { createTmdbClient, TmdbUnavailableError, type TmdbClient } from "../extraction/tmdb";
 import type { SourceDetails } from "../extraction/types";
 import type { Extract } from "./captureBookmark";
 import { convertBookmarkToV2, legacyBookmarkHash } from "../bookmarkV2";
-import { candidateCanonicalUrl, candidateKey, candidateMedia, fallbackTitle, isPlaceholderTitle, LOOKUP_VERSION, matchedKey, parseCandidates, resolutionFields, sourceFields, sourceMedia, unionCollections } from "./bookmarkFields";
+import { candidateCanonicalUrl, candidateKey, candidateMedia, fallbackTitle, isPlaceholderTitle, LOOKUP_VERSION, matchedKey, parseCandidates, resolutionFields, sourceFields, sourceMedia, unionCollections, webMedia } from "./bookmarkFields";
 import { identityRef, readIdentityOwner } from "./deduplicate";
 
 export interface TitleRef { tmdbId: number; mediaType: "movie" | "tv"; seasonNumber?: number; episodeNumber?: number }
@@ -226,7 +226,7 @@ export async function retryBookmark(uid: string, bookmarkId: string, extract: Ex
     typedTitle: raw?.titleOverride ?? (url ? null : ownTitle),
   });
   if (extraction.incomplete) throw new HttpsError("unavailable", "The title database is not reachable. Please try again.");
-  const match = extraction.status === "matched" ? toMatchCandidate(extraction.candidates[0]) : null;
+  const match = extraction.status === "matched" && !extraction.web ? toMatchCandidate(extraction.candidates[0]) : null;
   const key = match ? candidateKey(match) : null;
   const db = getFirestore();
   return db.runTransaction(async (tx) => {
@@ -251,18 +251,18 @@ export async function retryBookmark(uid: string, bookmarkId: string, extract: Ex
     const fresh = sourceFields(extraction.source);
     const merged = Object.fromEntries(Object.entries(fresh).map(([name, next]) => [name, next ?? value.source?.[name] ?? null]));
     const automatic = [value.source?.title, value.source?.rawTitle, fallbackTitle(sourceOf(value), url)];
-    const isMatch = Boolean(match && !conflict);
+    const isMatch = Boolean(match && !conflict) || Boolean(extraction.web);
     // An older item keeps what it already says about itself unless its title is found.
     const own = !captureId && !previous && !isMatch
       ? Object.fromEntries(Object.entries(value.media ?? {}).filter(([name, now]) => now !== null && !(name === "title" && isPlaceholderTitle(now)) && !(name === "type" && now === "other"))) : {};
     const typed = raw?.titleOverride ?? (previous || automatic.includes(value.media?.title) ? null : value.media?.title);
-    const media = match && !conflict ? candidateMedia(match) : sourceMedia({ ...sourceOf(value), ...merged } as SourceDetails, url);
+    const media = match && !conflict ? candidateMedia(match) : extraction.web ? webMedia(extraction.web) : sourceMedia({ ...sourceOf(value), ...merged } as SourceDetails, url);
     const resolution = resolutionFields(extraction);
     release();
     if (key && !conflict) tx.set(identityRef(db, uid, key), { bookmarkId, updatedAt: now });
     tx.update(ref, {
       media: { ...media, ...(typed ? { title: typed } : {}), ...own },
-      source: { ...value.source, ...merged, canonicalUrl: match && !conflict ? candidateCanonicalUrl(match) : extraction.source.canonicalUrl ?? url },
+      source: { ...value.source, ...merged, canonicalUrl: match && !conflict ? candidateCanonicalUrl(match) : extraction.web?.url ?? extraction.source.canonicalUrl ?? url },
       resolution: conflict ? { ...resolution, status: "needs_selection", provider: null, externalId: null, selectedBy: null } : resolution,
       updatedAt: now,
     });
@@ -271,7 +271,7 @@ export async function retryBookmark(uid: string, bookmarkId: string, extract: Ex
 }
 
 export const retryExtraction = onCall<unknown, Promise<RetryExtractionResponse>>(
-  { timeoutSeconds: 60, memory: "512MiB", cors: true, secrets: [youtubeApiKey, tmdbApiKey] },
+  { timeoutSeconds: 60, memory: "512MiB", cors: true, secrets: extractionSecrets },
   async (request) => {
     if (!request.auth) throw new HttpsError("unauthenticated", "Authentication required.");
     const parsed = RetryExtractionRequestSchema.safeParse(request.data);

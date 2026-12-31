@@ -49,6 +49,8 @@ export function setCaptureStarter(start: (uid: string) => void): void {
 export async function enqueueCapture(uid: string, input: CaptureJobRequest, origin: CaptureOrigin | null = null): Promise<CaptureBookmarkResponse> {
   // Firestore rejects undefined values.
   const request = withoutUndefined(input);
+  // Only the server-side job holds the picture, and only until it is finished.
+  const { image: _image, ...raw } = request;
   const captureId = request.requestId;
   const db = getFirestore();
   const captureRef = db.doc(`users/${uid}/captures/${captureId}`);
@@ -73,7 +75,7 @@ export async function enqueueCapture(uid: string, input: CaptureJobRequest, orig
     const processing: CaptureBookmarkResponse = { status: "processing", captureId };
     transaction.set(captureRef, {
       schemaVersion: 2, ownerId: uid, requestId: captureId, surface: request.surface, run,
-      status: "processing", response: processing, raw: request, createdAt: existing.get("createdAt") ?? now, updatedAt: now,
+      status: "processing", response: processing, raw, createdAt: existing.get("createdAt") ?? now, updatedAt: now,
     });
     // A failed capture gets a new job document, because only a new document starts the worker.
     const jobId = createHash("sha256").update(run ? `${uid}:${captureId}:${run}` : `${uid}:${captureId}`).digest("hex");

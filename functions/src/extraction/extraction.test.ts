@@ -132,6 +132,12 @@ describe("social posts", () => {
   });
 });
 
+it("offers the title after the word movie in a caption", async () => {
+  const url = "https://www.facebook.com/page/videos/1/";
+  const result = await run({ url }, { [url]: og("Just saw this clip on the movie Past Lives and had to share.") });
+  expect(result).toMatchObject({ status: "needs_selection", candidates: expect.objectContaining({ 0: expect.objectContaining({ tmdbId: 666277 }) }) });
+});
+
 describe("websites", () => {
   it("saves ordinary pages as pages, not as films with the same name", async () => {
     const result = await run({ url: "https://acme.example/home" }, { "https://acme.example": og("Home") });

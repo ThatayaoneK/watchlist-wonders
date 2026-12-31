@@ -8,7 +8,7 @@ import {
   type CaptureBookmarkResponse,
 } from "@watchmarks/shared";
 import { incrementMetric } from "../admin/metrics";
-import { runExtraction, tmdbApiKey, toMatchCandidate, youtubeApiKey } from "../enrich";
+import { extractionSecrets, runExtraction, toMatchCandidate } from "../enrich";
 import type { Extraction, ExtractionInput } from "../extraction";
 import { buildBookmark, candidateKey, matchedKey, parseCandidates, unionCollections } from "./bookmarkFields";
 import { captureBookmarkId, findExistingBookmark, identityRef, readIdentityOwner } from "./deduplicate";
@@ -33,10 +33,11 @@ export async function finishCapture(job: CaptureJob, extract: Extract = runExtra
     text: capture.sharedText,
     title: capture.typedTitle === capture.sharedTitle ? null : capture.sharedTitle,
     typedTitle: capture.typedTitle,
+    image: job.request.image ?? null,
   });
   if (extraction.incomplete && (job.attempts ?? 1) < ATTEMPTS_WAITING_FOR_TMDB) throw new Error("Title database unavailable");
 
-  const match = extraction.status === "matched" ? toMatchCandidate(extraction.candidates[0]) : null;
+  const match = extraction.status === "matched" && !extraction.web ? toMatchCandidate(extraction.candidates[0]) : null;
   const titleKey = match ? candidateKey(match) : null;
   const resolvedKey = extraction.source.url ? sourceKeyForUrl(extraction.source.url) : null;
   const linkKeys = [...new Set([capture.dedupeUrl, resolvedKey])].filter((key): key is string => key !== null);
@@ -124,7 +125,7 @@ export async function runCaptureJob(jobRef: DocumentReference, extract?: Extract
     if (decision === "busy") throw new Error("Capture lease is still active");
     const now = Timestamp.now();
     if (decision === "failed") {
-      transaction.update(jobRef, { state: "failed", updatedAt: now });
+      transaction.update(jobRef, { state: "failed", "request.image": FieldValue.delete(), updatedAt: now });
       transaction.update(captureRef, { status: "failed", updatedAt: now });
       return null;
     }
@@ -142,7 +143,7 @@ export async function runCaptureJob(jobRef: DocumentReference, extract?: Extract
       const current = await transaction.get(jobRef);
       if (current.get("attemptId") !== attemptId) throw new Error("Capture lease was replaced");
       transaction.update(captureRef, { status: response.status, response, updatedAt: Timestamp.now() });
-      transaction.update(jobRef, { state: "complete", response, updatedAt: Timestamp.now() });
+      transaction.update(jobRef, { state: "complete", response, "request.image": FieldValue.delete(), updatedAt: Timestamp.now() });
     });
     await incrementMetric(`capture.v2.status.${response.status}`).catch(() => undefined);
     if (job.origin) await confirmSocialCapture(job, response).catch(() => undefined);
@@ -160,7 +161,7 @@ export async function runCaptureJob(jobRef: DocumentReference, extract?: Extract
 }
 
 export const onCaptureJobCreated = onDocumentCreated(
-  { document: "captureJobs/{jobId}", memory: "512MiB", timeoutSeconds: 120, retry: true, secrets: [youtubeApiKey, tmdbApiKey, ...socialSecrets] },
+  { document: "captureJobs/{jobId}", memory: "512MiB", timeoutSeconds: 120, retry: true, secrets: [...extractionSecrets, ...socialSecrets] },
   async (event) => {
     if (event.data) await runCaptureJob(event.data.ref);
   },
