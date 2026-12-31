@@ -1,0 +1,35 @@
+// Uses the app on an Android emulator with the live project: sign in, share a link, fill in an old bookmark.
+import { writeFileSync } from "node:fs";
+import { adb, APP, nodes, OUT, quote, results, see, share, shell, step, tap, until } from "../stack/phone.mjs";
+import { temporaryPerson, withDetails } from "./person.mjs";
+
+await temporaryPerson(async ({ email, password, library }) => {
+  shell("input keyevent KEYCODE_HOME");
+  await until("the home screen to settle", () => nodes().length > 0, 120);
+  adb("logcat", "-b", "all", "-c");
+  await step("Sharing a YouTube trailer and signing in saves it with its title and genres", async () => {
+    shell(`am force-stop ${APP}`);
+    share({ text: "https://www.youtube.com/watch?v=HhesaQXLuRY" });
+    await see("Sign in to finish saving the item you shared", 90);
+    await tap("Email");
+    shell(`input text ${quote(email)}`);
+    await tap("Password");
+    shell(`input text ${password}`);
+    shell("input keyevent 66");
+    await until("Breaking Bad in the library", async () => withDetails(await library(), "Breaking Bad"), 60);
+    await see("Breaking Bad");
+  });
+  await step("Find missing details fills in an old bookmark", async () => {
+    await tap("Find missing details");
+    await see("Checked", 60);
+    await until("Parasite in the library", async () => withDetails(await library(), "Parasite"));
+  });
+  await step("A typed name finds its title", async () => {
+    await tap("Add");
+    await tap("Paste a link or type a title");
+    shell("input text 'The%sDark%sKnight'");
+    shell("input keyevent 66");
+    await until("The Dark Knight in the library", async () => withDetails(await library(), "The Dark Knight"), 60);
+  });
+});
+writeFileSync(`${OUT}/results.txt`, `${results.join("\n")}\n`);
