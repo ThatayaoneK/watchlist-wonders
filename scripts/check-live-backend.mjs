@@ -20,6 +20,7 @@ const send = async (url, body, headers = {}) => {
 try {
   const health = await fetch(base).then((response) => response.json());
   report(health.ok && health.tmdb, `The backend answers and has a TMDB key (YouTube key: ${health.youtube})`);
+  report(health.pictures, "It looks at pictures and videos");
   const customToken = await getAuth().createCustomToken(uid);
   const session = await send(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=${process.env.VITE_FIREBASE_API_KEY}`, { token: customToken, returnSecureToken: true }, { referer: "https://watch-wonders.web.app/" });
   if (!session.body.idToken) throw new Error(`Sign-in failed: ${session.body.error?.message}`);
@@ -41,9 +42,25 @@ try {
     const item = id ? (await db.doc(`users/${uid}/bookmarks/${id}`).get()).data() : null;
     report(item?.media?.title === title && item.media.genres?.length > 0, `${url}: accepted ${accepted.status}, ${capture?.status}, "${item?.media?.title}", ${item?.media?.genres?.join("/")}, ${item?.media?.type} ${item?.media?.releaseYear} ${item?.media?.seasonNumber ?? ""}x${item?.media?.episodeNumber ?? ""}, picture ${Boolean(item?.media?.posterUrl)}`);
   }
+  if (health.pictures) {
+    // A poster stands in for a screenshot someone shares.
+    const data = Buffer.from(await (await fetch("https://image.tmdb.org/t/p/w780/v31MsWhF9WFh7Qooq6xSBbmJxoG.jpg")).arrayBuffer()).toString("base64");
+    const captureId = randomUUID();
+    const started = Date.now();
+    const accepted = await call("captureBookmark", { requestId: captureId, image: { mimeType: "image/jpeg", data }, surface: "android_share", clientCapturedAt: new Date().toISOString() });
+    let capture;
+    for (let i = 0; i < 60 && (!capture || capture.status === "processing"); i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      capture = (await db.doc(`users/${uid}/captures/${captureId}`).get()).data();
+    }
+    const id = capture?.response?.bookmarkId;
+    const item = id ? (await db.doc(`users/${uid}/bookmarks/${id}`).get()).data() : null;
+    const kept = (await db.collection("captureJobs").where("uid", "==", uid).get()).docs.some((job) => job.get("request.image"));
+    report(item?.media?.title === "The Menu" && !kept, `A shared picture: accepted ${accepted.status}, ${capture?.status}, "${item?.media?.title}", ${Math.round((Date.now() - started) / 1000)} s, picture kept ${kept}`);
+  }
   // This trailer names no year, and there are several films called Dune, so the person has to choose.
   const unclear = await call("enrich", { url: "https://www.youtube.com/watch?v=n9xhJrPXop4" });
-  report(unclear.body.result?.matchCandidates?.some((item) => item.title === "Dune"), `A trailer that fits several titles offers a choice of ${unclear.body.result?.matchCandidates?.length}`);
+  report(unclear.body.result?.matchCandidates?.some((item) => item.title === "Dune"), `A trailer that fits several titles: ${unclear.body.result?.resolutionStatus}, ${unclear.body.result?.matchCandidates?.length} offered`);
   const old = db.doc(`users/${uid}/bookmarks/old`);
   await old.set({ user_id: uid, title: "letterboxd.com", type: "movie", provider: "letterboxd", source_url: "https://letterboxd.com/film/parasite-2019/", status: "backlog", created_at: "2026-01-15T10:00:00.000Z" });
   const retry = await call("retryExtraction", { bookmarkId: "old" });

@@ -13,6 +13,7 @@ const cases = [
   ["TikTok, hashtag", { url: "https://www.tiktok.com/@netflix/video/7267981440497782058" }, "BEEF"],
   ["Facebook video", { url: "https://www.facebook.com/primemovies/videos/forever-watching-this-scene-every-time-it-comes-up-the-notebook/4286911434858904/" }, "The Notebook"],
   ["Facebook video, other wording", { url: "https://www.facebook.com/bfmamatalk/videos/just-saw-this-clip-on-the-movie-the-internship-and-had-to-share/802460039802415/" }, "The Internship"],
+  ["YouTube scene named by a quote", { url: "https://www.youtube.com/watch?v=pXw0ElmFIQU" }, "There Will Be Blood"],
   ["Shared text", { url: null, text: "You have to watch Interstellar (2014)" }, "Interstellar"],
   ["Typed name", { url: null, typedTitle: "The Dark Knight" }, "The Dark Knight"],
   ["Typed series", { url: null, typedTitle: "Squid Game" }, "Squid Game"],
@@ -32,6 +33,24 @@ const cases = [
     const offered = !good && result.candidates.some((item) => item.title === expected);
     if (!good && !offered) wrong += 1;
     console.log(`${good ? "PASS" : offered ? "PASS (offered as a choice)" : "LOOK"}  ${name}: ${result.status}${result.incomplete ? " (title database not reachable)" : ""}, ${first ? `${first.title} (${first.year}), ${first.details?.genres?.join("/") ?? "no genres"}` : "no title"}; expected ${expected}. Post: ${JSON.stringify((result.source?.title ?? "not readable").slice(0, 90))}, picture ${Boolean(result.source?.thumbnailUrl)}`);
+  }
+  // Pictures as a screenshot would show them: a scene without any words, and one poster.
+  if (process.env.GEMINI_API_KEY) {
+    const pictures = [["movie", "The Menu", 2022, "backdrops"], ["movie", "Nonnas", 2025, "backdrops"], ["tv", "BEEF", 2023, "backdrops"], ["movie", "Past Lives", 2023, "backdrops"], ["tv", "Blood & Water", 2020, "backdrops"], ["movie", "The Menu", 2022, "posters"]];
+    const tmdb = (path) => fetch(`https://api.themoviedb.org/3${path}${path.includes("?") ? "&" : "?"}api_key=${process.env.TMDB_API_KEY}`).then((answer) => answer.json());
+    let seen = 0;
+    await Promise.all(pictures.map(async ([type, name, year, kind]) => {
+      const { results } = await tmdb(`/search/${type}?query=${encodeURIComponent(name)}&${type === "tv" ? "first_air_date_year" : "year"}=${year}`);
+      // Pictures without a language have no words on them.
+      const images = await tmdb(`/${type}/${results[0].id}/images?include_image_language=${kind === "posters" ? "en" : "null"}`);
+      const file = images[kind][Math.min(2, images[kind].length - 1)].file_path;
+      const data = Buffer.from(await (await fetch(`https://image.tmdb.org/t/p/w780${file}`)).arrayBuffer()).toString("base64");
+      const result = await runExtraction({ url: null, text: null, title: null, typedTitle: null, image: { mimeType: "image/jpeg", data } });
+      const good = result.candidates.some((item) => item.tmdbId === results[0].id);
+      if (good) seen += 1;
+      console.log(`${good ? "PASS" : "LOOK"}  Picture (${kind}) of ${name}: ${result.status}${result.incomplete ? ", no answer" : ""}, ${result.candidates.map((item) => `${item.title} (${item.year})`).join(" / ") || "no title"}`);
+    }));
+    console.log(`${seen} of ${pictures.length} pictures recognised.`);
   }
   console.log(`${cases.length - wrong} of ${cases.length} found or offered their title.`);
 })();
