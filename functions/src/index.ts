@@ -31,7 +31,7 @@ export { onBookmarkDeleted } from "./bookmarkDeletion.js";
 export { reportClientError } from "./clientErrors.js";
 export { migrateBookmarksV2 } from "./migration/bookmarkV2.js";
 export {
-  getSocialStatus, createSocialLinkCode, disconnectSocialAccount, metaWebhook, onSocialEvent,
+  getSocialStatus, createSocialLinkCode, disconnectSocialAccount, metaWebhook, tiktokWebhook, onSocialEvent,
   startSocialConnection, socialOAuthCallback, refreshSocialTokens,
 } from "./social/index.js";
 export { sendDailyDigest } from "./digest.js";

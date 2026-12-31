@@ -61,6 +61,10 @@ describe("reading events", () => {
     expect(parseMetaEvents({ object: "user", entry: [{ id: "x" }] })).toEqual([]);
     expect(parseMetaEvents("nonsense")).toEqual([]);
   });
+  it("reads the Instagram Login shape, with the change in the entry itself", () => {
+    const [comment] = parseMetaEvents([{ object: "instagram", entry: [{ id: "acct", time: 1, field: "comments", value: { id: "c1", from: { id: "u1", username: "ann" }, text: "@wm", media: { id: "m1" } } }] }]);
+    expect(comment).toMatchObject({ kind: "comment", senderId: "u1", mediaId: "m1" });
+  });
   it("reads Facebook Page comments and mentions", () => {
     const events = parseMetaEvents({ object: "page", entry: [{ id: "page", changes: [
       { field: "feed", value: { item: "comment", verb: "add", comment_id: "c", post_id: "p", from: { id: "u" }, message: "save", post: { permalink_url: "https://facebook.com/p" } } },
@@ -85,10 +89,11 @@ describe("deciding what to save", () => {
   ])("message %j -> %s", (text, type) => {
     expect(decideAction(event({ kind: "dm", text }), COMMANDS, null).type).toBe(type);
   });
-  it("accepts a shared post but not a plain photo", () => {
+  it("accepts a shared post or a screenshot but not a voice note", () => {
     const share = (type: string) => event({ kind: "dm", attachments: [{ type, url: "https://lookaside.fbsbx.com/x", title: null }] });
     expect(decideAction(share("ig_reel"), COMMANDS, null).type).toBe("save");
-    expect(decideAction(share("image"), COMMANDS, null).type).toBe("ignore");
+    expect(decideAction(share("image"), COMMANDS, null).type).toBe("save");
+    expect(decideAction(share("audio"), COMMANDS, null).type).toBe("ignore");
   });
   it("uses configured commands", () => {
     expect(parseCommands(" keep, KEEP ,x,later!")).toEqual(["KEEP"]);
@@ -100,8 +105,11 @@ describe("deciding what to save", () => {
 describe("shared content", () => {
   it("keeps a caption but never presents Meta's temporary file address as the link", () => {
     expect(contentFromMessage(event({ kind: "dm", attachments: [{ type: "ig_reel", url: "https://lookaside.fbsbx.com/ig?x=1", title: "Watch Arrival (2016)" }] }), COMMANDS))
-      .toEqual({ text: "Watch Arrival (2016)", title: "Watch Arrival (2016)" });
-    expect(contentFromMessage(event({ kind: "dm", attachments: [{ type: "ig_reel", url: "https://lookaside.fbsbx.com/ig", title: null }] }), COMMANDS)).toBeNull();
+      .toEqual({ text: "Watch Arrival (2016)", title: "Watch Arrival (2016)", media: { key: "comment:1", url: "https://lookaside.fbsbx.com/ig?x=1" } });
+    // Without a caption, the post itself is looked at.
+    expect(contentFromMessage(event({ kind: "dm", attachments: [{ type: "ig_post", url: "https://lookaside.fbsbx.com/ig", title: null, mediaId: "p1" }] }), COMMANDS))
+      .toEqual({ media: { key: "p1", url: "https://lookaside.fbsbx.com/ig" } });
+    expect(contentFromMessage(event({ kind: "dm", attachments: [{ type: "ig_post", url: "http://insecure.example/x", title: null }] }), COMMANDS)).toBeNull();
   });
   it("reads the link and removes the command", () => {
     expect(contentFromMessage(event({ kind: "dm", text: "SAVE: https://youtu.be/abcdefghijk" }), COMMANDS)).toEqual({ url: "https://youtu.be/abcdefghijk", text: "https://youtu.be/abcdefghijk" });

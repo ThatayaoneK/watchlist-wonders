@@ -2,8 +2,9 @@ import * as logger from "firebase-functions/logger";
 import type { CaptureBookmarkResponse } from "@watchmarks/shared";
 import type { CaptureJob, CaptureOrigin } from "../capture/enqueue";
 import { resolveAppUrl } from "../config";
-import { metaEnabled, type SocialConfig } from "./config";
+import { socialEnabled, type SocialConfig } from "./config";
 import { asAccount, readAccount, type GraphFetch } from "./graph";
+import { sendTikTokMessage } from "./tiktok";
 
 /**
  * Sends one message through the channel the person used. Comments get Meta's
@@ -13,6 +14,11 @@ export async function sendSocialReply(origin: CaptureOrigin, text: string, reque
   const account = await readAccount(origin.platform);
   if (!account || account.accountId !== origin.accountId) return false;
   try {
+    if (origin.platform === "tiktok") {
+      if (!origin.conversationId) return false;
+      await sendTikTokMessage(account, origin.conversationId, text, { request, config });
+      return true;
+    }
     await asAccount(account, `${account.accountId}/messages`, {
       method: "POST",
       body: {
@@ -35,12 +41,12 @@ export function confirmationText(response: CaptureBookmarkResponse, appUrl: stri
     case "saved": return `Saved to Watchmarks.${link}`;
     case "duplicate": return `This is already in your Watchmarks library.${link}`;
     case "needs_selection": return `Saved. Watchmarks found more than one possible title, so please pick the right one.${link}`;
-    case "unresolved": return `Saved as a link. Watchmarks could not tell which title it is about.${link}`;
+    case "unresolved": return `Saved, but Watchmarks could not tell which title it is about. Open it to add the title.${link}`;
     case "processing": return "Watchmarks is saving this.";
   }
 }
 
 export async function confirmSocialCapture(job: CaptureJob, response: CaptureBookmarkResponse): Promise<void> {
-  if (!metaEnabled || !job.origin) return;
+  if (!socialEnabled || !job.origin) return;
   await sendSocialReply(job.origin, confirmationText(response, resolveAppUrl()));
 }

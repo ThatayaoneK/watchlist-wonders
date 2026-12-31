@@ -7,7 +7,7 @@ const Privacy = () => {
       <div className="mx-auto max-w-3xl px-4 sm:px-6 py-10 space-y-8">
         <div className="space-y-2">
           <h1 className="text-3xl font-bold">Privacy Policy</h1>
-          <p className="text-sm text-muted-foreground">Last updated: April 3, 2026</p>
+          <p className="text-sm text-muted-foreground">Last updated: December 31, 2026</p>
         </div>
 
         <section className="space-y-2">
@@ -31,6 +31,29 @@ const Privacy = () => {
           <p className="text-muted-foreground">
             Your bookmarks remain private unless you explicitly make them public with sharing
             controls. You can reverse that at any time.
+          </p>
+        </section>
+
+        <section className="space-y-2">
+          <h2 className="text-xl font-semibold">Instagram, Facebook and TikTok</h2>
+          <p className="text-muted-foreground">
+            Connecting a social account is optional. We then store the account number and username the
+            platform gives us, so that posts you send to the Watchmarks account reach your library. We
+            read only messages sent to that account, and comments on its posts or that mention it.
+            The message itself is deleted once it has been handled, and the link, caption and title you saved are kept in your library.
+            We never ask for your social media password.
+          </p>
+          <p className="text-muted-foreground">
+            To help find a title, a post&apos;s caption, picture or video, or a screenshot you send, may be
+            shown to Google&apos;s Gemini service. We do not keep the picture or video.
+          </p>
+        </section>
+
+        <section className="space-y-2" id="delete">
+          <h2 className="text-xl font-semibold">Deleting Your Data</h2>
+          <p className="text-muted-foreground">
+            To remove the connection to a social account, choose Disconnect in Settings or send UNLINK to
+            the Watchmarks account. Items you saved stay until you delete them in your library.
           </p>
         </section>
 

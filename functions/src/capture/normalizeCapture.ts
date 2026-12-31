@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { extractSharedUrl, sourceKeyForUrl, type CaptureBookmarkRequest } from "@watchmarks/shared";
 
-export function normalizeCaptureRequest(request: Omit<CaptureBookmarkRequest, "surface"> & { surface: string }) {
+export function normalizeCaptureRequest(request: Omit<CaptureBookmarkRequest, "surface"> & { surface: string }, mediaKey?: string) {
   const rawUrl = extractSharedUrl(request.url, request.sharedText);
   let url: string | null = null;
   if (rawUrl) {
@@ -15,7 +15,7 @@ export function normalizeCaptureRequest(request: Omit<CaptureBookmarkRequest, "s
   // With no link, the title field of a manual save is what the person typed.
   const typedTitle = request.titleOverride ?? (request.surface === "manual" && !url ? title : null);
   // Two different screenshots without text are two different captures.
-  const picture = request.image ? `\nimage:${createHash("sha256").update(request.image.data).digest("hex")}` : "";
+  const picture = request.image ? `\nimage:${createHash("sha256").update(request.image.data).digest("hex")}` : mediaKey ? `\nmedia:${mediaKey}` : "";
   const fingerprintBasis = dedupeUrl ?? `${typedTitle ?? title ?? ""}\n${text ?? ""}`.trim().toLowerCase().replace(/\s+/g, " ").concat(picture);
   return {
     ...request,

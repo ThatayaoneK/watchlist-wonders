@@ -7,6 +7,7 @@ import {
   type CaptureBookmarkRequest,
   type CaptureBookmarkResponse,
   type SocialCaptureSurface,
+  type SocialPlatform,
 } from "@watchmarks/shared";
 import { incrementMetric } from "../admin/metrics";
 
@@ -16,13 +17,27 @@ export const HOURLY_IMPORT_LIMIT = 2000;
 
 export type CaptureJobRequest = Omit<CaptureBookmarkRequest, "surface"> & { surface: CaptureBookmarkRequest["surface"] | SocialCaptureSurface };
 
+/** Where to get the picture or video of a shared post that has no link of its own. The address is temporary. */
+export interface CaptureMedia {
+  /** The same for the same post, so sharing it again is a duplicate. */
+  key: string;
+  url?: string;
+  /** TikTok gives a number instead of an address. */
+  id?: string;
+  messageId?: string;
+}
+
 /** Set for captures that came from a connected social account, so the worker can confirm there. */
 export interface CaptureOrigin {
-  platform: "instagram" | "facebook";
+  platform: SocialPlatform;
   accountId: string;
   senderId: string;
   /** Present when the reply must go to a comment instead of a conversation. */
   commentId?: string;
+  /** TikTok answers a conversation, not a person. */
+  conversationId?: string;
+  /** Removed once the capture is finished. */
+  media?: CaptureMedia;
 }
 
 export interface CaptureJob {

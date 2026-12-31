@@ -39,9 +39,9 @@ Answer only with JSON in this shape:
 - At most 4 titles, best first. Give several only when the post is about several, or when you hesitate between them.
 - Never invent a title. If the post is not about a movie or series, or you cannot tell, answer {"titles":[]}.`;
 
-export const loadPicture: LoadPicture = async (url) => {
+const loader = (allowedContentTypes: ReadonlySet<string>, maxBytes: number, totalTimeoutMs: number): LoadPicture => async (url) => {
   try {
-    const response = await fetchUrl(url, { totalTimeoutMs: 8000, maxRedirects: 3, maxBytes: 6 * 1024 * 1024, allowedContentTypes: PICTURE_TYPES });
+    const response = await fetchUrl(url, { totalTimeoutMs, maxRedirects: 3, maxBytes, allowedContentTypes });
     if (response.status !== 200) return null;
     const mimeType = String(response.headers["content-type"]).split(";", 1)[0].trim().toLowerCase();
     return { mimeType, data: Buffer.from(response.body).toString("base64") };
@@ -49,6 +49,11 @@ export const loadPicture: LoadPicture = async (url) => {
     return null;
   }
 };
+export const loadPicture = loader(PICTURE_TYPES, 6 * 1024 * 1024, 8000);
+/** The post itself, as Instagram or TikTok hands it over with a message. A short video fits in one question to the model. */
+export const POST_TYPES: ReadonlySet<string> = new Set([...PICTURE_TYPES, "video/mp4"]);
+export const MAX_POST_BYTES = 12 * 1024 * 1024;
+export const loadPost = loader(POST_TYPES, MAX_POST_BYTES, 12_000);
 
 export const geminiClient = (apiKey: string): AskModel => async (model, body, timeoutMs) => {
   const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
@@ -92,7 +97,7 @@ export async function recogniseTitles(source: SourceDetails, sharedText: string 
   const picture = shared ?? (!videoId && source.thumbnailUrl ? await deps.loadPicture(source.thumbnailUrl) : null);
   const words = [...new Set([source.title, source.description, sharedText].filter((value): value is string => Boolean(value?.trim())))].join("\n").slice(0, 4000);
   if (!videoId && !picture && words.replace(/https?:\/\/\S+/g, "").trim().length < 15) return [];
-  const caption = { text: `${shared ? "The picture is a screenshot a person took. Ignore the phone's own buttons, comments and other posts around the main one.\n" : ""}Posted on ${source.platform}${source.author ? ` by ${source.author}` : ""}.\nCaption:\n<<<\n${words || "(none)"}\n>>>` };
+  const caption = { text: `${shared && !shared.mimeType.startsWith("video/") ? "The picture is a screenshot a person took. Ignore the phone's own buttons, comments and other posts around the main one.\n" : ""}Posted on ${source.platform}${source.author ? ` by ${source.author}` : ""}.\nCaption:\n<<<\n${words || "(none)"}\n>>>` };
   const request = (media: object[]) => ({
     systemInstruction: { parts: [{ text: INSTRUCTIONS }] },
     contents: [{ role: "user", parts: [...media, caption] }],

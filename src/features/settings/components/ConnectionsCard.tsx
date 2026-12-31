@@ -11,7 +11,7 @@ import { queryKeys } from "@/lib/queryKeys";
 import { createSocialLinkCode, disconnectSocialAccount, getSocialStatus, startSocialConnection } from "@/services/functions";
 import type { SocialLinkCodeResponse, SocialPlatform } from "@watchmarks/shared/capture";
 
-const NAMES: Record<SocialPlatform, string> = { instagram: "Instagram", facebook: "Facebook" };
+const NAMES: Record<SocialPlatform, string> = { instagram: "Instagram", facebook: "Facebook", tiktok: "TikTok" };
 
 export function ConnectionsCard() {
   const client = useQueryClient();
@@ -27,8 +27,8 @@ export function ConnectionsCard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2"><Link2 className="h-5 w-5" />Instagram and Facebook</CardTitle>
-        <CardDescription>Save by sending a post to the Watchmarks account. Watchmarks never asks for your social media password.</CardDescription>
+        <CardTitle className="flex items-center gap-2"><Link2 className="h-5 w-5" />Save from your socials</CardTitle>
+        <CardDescription>Send a post to the Watchmarks account and it lands in your library. Watchmarks never asks for your social media password.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         {status.isLoading ? <Loader2 className="h-5 w-5 animate-spin" aria-label="Checking connections" />
@@ -61,7 +61,8 @@ export function ConnectionsCard() {
                 )}
                 {item.linked && (
                   <p className="text-xs text-muted-foreground">
-                    Send @{item.accountUsername ?? "watchmarks"} a post or link, or comment {status.data.commands.join(" or ")} on one of its posts.
+                    Send @{item.accountUsername ?? "watchmarks"} a post, a link or a screenshot.
+                    {item.platform !== "tiktok" && ` You can also comment ${status.data.commands.join(" or ")} on one of its posts.`}
                   </p>
                 )}
               </div>

@@ -3,6 +3,7 @@ import { ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { signOut } from "firebase/auth";
 import type { DigestPreferences } from "@watchmarks/shared/database";
 import { Button, Card, Chip, Glow, Message, ScreenHeader, Section, text } from "../../components/ui";
+import { SocialAccounts } from "../../components/SocialAccounts";
 import { forgetPushToken, loadDigest, registerForPush, saveDigest } from "../../lib/digest";
 import { auth } from "../../lib/firebase";
 import { forgetGoogleAccount } from "../../lib/googleSignIn";
@@ -48,6 +49,7 @@ export default function SettingsScreen() {
           <View style={styles.avatar}><Text style={styles.initial}>{(auth.currentUser?.email ?? "W").slice(0, 1).toUpperCase()}</Text></View>
           <View style={{ flex: 1 }}><Text style={text.muted}>Signed in as</Text><Text style={text.item} numberOfLines={1}>{auth.currentUser?.email}</Text></View>
         </Card>
+        <SocialAccounts />
         <Section title="Daily digest">
           <Card>
           <Text style={text.muted}>One summary a day of what you saved and what still needs a title. Quiet days are skipped.</Text>

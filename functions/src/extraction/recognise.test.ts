@@ -85,11 +85,17 @@ describe("a screenshot", () => {
   });
 
   it("is tried again when there was no answer, but not when nothing was recognised", async () => {
+    // A post sent in a message is only fetched when its words leave it open.
+    const loadImage = vi.fn(async () => image);
+    expect(await setup([reply()]).run({ loadImage })).toMatchObject({ status: "unresolved" });
+    expect(loadImage).toHaveBeenCalledTimes(1);
     expect(await setup([]).run({ image })).toMatchObject({ status: "unresolved", incomplete: true });
     expect(await setup([reply()]).run({ image })).toMatchObject({ status: "unresolved", incomplete: false });
   });
 
   it("counts as a capture of its own", () => {
+    const shared = (key?: string) => normalizeCaptureRequest({ requestId: "4ff8d3a6-6f0f-4b7e-9f57-0a4f8a1f0c11", surface: "instagram_dm", clientCapturedAt: "2026-12-31T10:00:00.000Z" }, key).fingerprint;
+    expect(shared("a")).not.toBe(shared("b"));
     const print = (data: string) => normalizeCaptureRequest({ requestId: "4ff8d3a6-6f0f-4b7e-9f57-0a4f8a1f0c11", image: { mimeType: "image/jpeg", data }, surface: "android_share", clientCapturedAt: "2026-12-31T10:00:00.000Z" }).fingerprint;
     expect(print("/9j/AAAA")).not.toBe(print("/9j/BBBB"));
   });

@@ -19,19 +19,29 @@ export function requestIdFor(event: Pick<SocialEvent, "platform" | "eventId">): 
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
-/** Stores events quickly so Meta gets its answer in time. A repeated delivery is dropped here. */
+let onStored: ((refs: DocumentReference[]) => void) | null = null;
+
+/** Firebase starts the work through a database event. Another host sets its own starter here. */
+export function setEventStarter(start: (refs: DocumentReference[]) => void): void {
+  onStored = start;
+}
+
+/** Stores events quickly so the platform gets its answer in time. A repeated delivery is dropped here. */
 export async function storeEvents(events: SocialEvent[]): Promise<number> {
   const db = getFirestore();
   const stored = await Promise.all(events.map(async (event) => {
+    const ref = db.doc(`socialEvents/${requestIdFor(event)}`);
     try {
-      await db.doc(`socialEvents/${requestIdFor(event)}`).create({ event, status: "received", createdAt: Timestamp.now(), expireAt: Timestamp.fromMillis(Date.now() + EVENT_LIFETIME_MS) });
-      return true;
+      await ref.create({ event, status: "received", createdAt: Timestamp.now(), expireAt: Timestamp.fromMillis(Date.now() + EVENT_LIFETIME_MS) });
+      return ref;
     } catch (error) {
-      if ((error as { code?: number }).code === 6) return false;
+      if ((error as { code?: number }).code === 6) return null;
       throw error;
     }
   }));
-  return stored.filter(Boolean).length;
+  const created = stored.filter((ref) => ref !== null);
+  if (created.length) onStored?.(created);
+  return created.length;
 }
 
 const string = (value: unknown): string | null => (typeof value === "string" && value.trim() ? value.trim() : null);
@@ -45,7 +55,7 @@ async function contentFromPost(event: SocialEvent, account: SocialAccount, deps:
     post = await get(`${id}?fields=permalink,caption,username`);
     if (!string(post?.permalink)) {
       // Someone else's post: Meta gives its caption but no link.
-      const found = await get(`${account.accountId}?fields=mentioned_media.media_id(${id})%7Bcaption,username%7D`);
+      const found = await get(`${account.accountId}?fields=mentioned_media.media_id(${id})%7Bcaption,username,media_type,media_url%7D`);
       post = (found?.mentioned_media as Record<string, unknown> | undefined) ?? post;
     }
   } else if (event.mediaId) {
@@ -53,11 +63,12 @@ async function contentFromPost(event: SocialEvent, account: SocialAccount, deps:
   }
   const url = string(post?.permalink) ?? string(post?.permalink_url) ?? event.permalink;
   const caption = (string(post?.caption) ?? string(post?.message))?.slice(0, 10_000);
-  if (!url && !caption) return null;
-  return { ...(url ? { url } : {}), ...(caption ? { text: caption } : {}) };
+  const mediaUrl = !url && string(post?.media_url)?.startsWith("https://") ? string(post?.media_url) : null;
+  if (!url && !caption && !mediaUrl) return null;
+  return { ...(url ? { url } : {}), ...(caption ? { text: caption } : {}), ...(mediaUrl && event.mediaId ? { media: { key: event.mediaId, url: mediaUrl } } : {}) };
 }
 
-const surfaceFor = (event: SocialEvent): SocialCaptureSurface => `${event.platform}_${event.kind}`;
+const surfaceFor = (event: SocialEvent): SocialCaptureSurface => (event.platform === "tiktok" ? "tiktok_dm" : `${event.platform}_${event.kind}`);
 
 export async function handleSocialEvent(event: SocialEvent, deps: { request?: GraphFetch; config?: SocialConfig } = {}): Promise<SocialOutcome> {
   const config = deps.config ?? socialConfig();
@@ -65,26 +76,31 @@ export async function handleSocialEvent(event: SocialEvent, deps: { request?: Gr
   if (!account || account.accountId !== event.accountId) return "no_account";
   const action = decideAction(event, config.commands, account.username);
   if (action.type === "ignore") return "ignored";
+  if (!event.senderId && event.commentId) {
+    // A mention names the comment but not its writer. Without one, nothing can be saved for anybody.
+    const writer = await asAccount(account, `${encodeURIComponent(event.commentId)}?fields=from`, {}, { request: deps.request, config }).catch(() => null);
+    event = { ...event, senderId: string((writer?.from as { id?: unknown } | undefined)?.id) };
+  }
   if (!event.senderId) return "no_sender";
-  const origin: CaptureOrigin = { platform: event.platform, accountId: account.accountId, senderId: event.senderId, ...(event.commentId ? { commentId: event.commentId } : {}) };
+  const origin: CaptureOrigin = { platform: event.platform, accountId: account.accountId, senderId: event.senderId, ...(event.commentId ? { commentId: event.commentId } : {}), ...(event.conversationId ? { conversationId: event.conversationId } : {}) };
   const reply = (text: string) => sendSocialReply(origin, text, deps.request, config);
   const settings = `${resolveAppUrl()}/settings`;
 
   if (action.type === "help") {
-    await reply(`Send me a link or share a post here and I will save it to your Watchmarks library. Connect your account first at ${settings}. Send UNLINK to disconnect.`);
+    await reply(`Share a post, send a link or send a screenshot here and I will save it to your Watchmarks library. Connect your account first at ${settings}. Send UNLINK to disconnect.`);
     return "help";
   }
   if (action.type === "link") {
     const profile = event.platform === "instagram"
       ? await asAccount(account, `${encodeURIComponent(event.senderId)}?fields=username`, {}, { request: deps.request, config }).catch(() => null) : null;
-    const uid = await redeemLinkCode(event.platform, action.code, event.senderId, string(profile?.username));
-    await reply(uid ? "Connected. Share a post or send a link here and it will be saved to your Watchmarks library." : `That code is wrong or has expired. Get a new one at ${settings}.`);
+    const uid = await redeemLinkCode(event.platform, action.code, event.senderId, string(profile?.username) ?? (event.platform === "tiktok" ? event.senderName : null));
+    await reply(uid ? "Connected. Share a post, send a link or send a screenshot here and it will be saved to your Watchmarks library." : `That code is wrong or has expired. Get a new one at ${settings}.`);
     return uid ? "linked" : "bad_code";
   }
   const uid = await findLinkedUser(event.platform, event.senderId);
   if (!uid) {
-    // Only answer people who wrote to Watchmarks directly. Strangers' comments get no message.
-    if (event.kind === "dm") await reply(`Connect your Watchmarks account first, at ${settings}.`);
+    // Only people who asked for a save get here, so ordinary comments never get a message.
+    await reply(`Connect your Watchmarks account first, at ${settings}. Then share the post here again.`);
     return "not_linked";
   }
   if (action.type === "unlink") {
@@ -93,6 +109,13 @@ export async function handleSocialEvent(event: SocialEvent, deps: { request?: Gr
     return "unlinked";
   }
   const content = event.kind === "dm" ? contentFromMessage(event, config.commands) : await contentFromPost(event, account, { request: deps.request, config });
+  if (content && !content.url && event.kind === "dm" && event.platform === "instagram") {
+    // Meta gives the number of a shared post. Its link is only given out for some of them.
+    const id = event.attachments.find((item) => item.mediaId)?.mediaId;
+    const post = id ? await asAccount(account, `${encodeURIComponent(id)}?fields=permalink`, {}, { request: deps.request, config }).catch(() => null) : null;
+    const permalink = string(post?.permalink);
+    if (permalink) { content.url = permalink; delete content.media; }
+  }
   if (!content) {
     await reply("I could not read that post. Copy its link and send it here, or share it straight to the Watchmarks app.");
     return "no_content";
@@ -100,7 +123,7 @@ export async function handleSocialEvent(event: SocialEvent, deps: { request?: Gr
   await enqueueCapture(uid, {
     requestId: requestIdFor(event), url: content.url, sharedText: content.text, sharedTitle: content.title,
     surface: surfaceFor(event), clientCapturedAt: new Date().toISOString(),
-  }, origin);
+  }, { ...origin, ...(content.media ? { media: content.media } : {}) });
   return "queued";
 }
 

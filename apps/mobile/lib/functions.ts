@@ -7,6 +7,9 @@ import {
   type CaptureMatchCandidate,
   type RetryExtractionResponse,
   type SelectTitleResponse,
+  type SocialLinkCodeResponse,
+  type SocialPlatform,
+  type SocialStatusResponse,
   type TitleSearchRequest,
   type TitleSearchResponse,
 } from "@watchmarks/shared/capture";
@@ -34,6 +37,10 @@ export async function searchTitles(text: string): Promise<CaptureMatchCandidate[
   const request: TitleSearchRequest = match ? { query: match[1], year: Number(match[2]) } : { query: text.trim() };
   return (await call<TitleSearchRequest, TitleSearchResponse>("searchTitles", request)).candidates;
 }
+
+export const getSocialStatus = (): Promise<SocialStatusResponse> => call("getSocialStatus", {}, 20_000);
+export const createSocialLinkCode = (platform: SocialPlatform): Promise<SocialLinkCodeResponse> => call("createSocialLinkCode", { platform }, 20_000);
+export const disconnectSocialAccount = (platform: SocialPlatform): Promise<{ ok: true }> => call("disconnectSocialAccount", { platform }, 20_000);
 
 /** Only messages our own server wrote for people are shown; the rest are not helpful. */
 export function errorText(error: unknown, fallback = "That didn't work. Please try again."): string {

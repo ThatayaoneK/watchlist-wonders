@@ -24,6 +24,8 @@ await writeFile(resolve(stage, "vercel.json"), JSON.stringify({
   // Cape Town, next to the database in africa-south1.
   regions: ["cpt1"],
   functions: { "api/index.js": { maxDuration: 60 } },
+  // Keeps the Instagram and TikTok sign-ins alive.
+  crons: [{ path: "/keepSocialConnected", schedule: "0 4 * * *" }],
   rewrites: [{ source: "/(.*)", destination: "/api" }],
 }, null, 2));
 await writeFile(resolve(stage, "api/index.js"), `const { waitUntil } = require("@vercel/functions");
