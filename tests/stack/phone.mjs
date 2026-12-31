@@ -17,7 +17,8 @@ const sharePicture = async (path) => {
   shell("content call --method scan_volume --uri content://media --arg external_primary");
   const row = await until(`${path} in the gallery`, () => shell(`content query --uri content://media/external/images/media --projection _id:_data`).split("\n").find((line) => line.trim().endsWith(path.split("/").pop())));
   const uri = `content://media/external/images/media/${row.match(/_id=(\d+)/)[1]}`;
-  return shell(`am start -a android.intent.action.SEND -t image/png --eu android.intent.extra.STREAM ${uri} --grant-read-uri-permission -n ${APP}/.MainActivity`);
+  // A share sheet lets the receiving app read the picture. `am` can only do that for the address in the data field.
+  return shell(`am start -a android.intent.action.SEND -d ${uri} -t image/png --eu android.intent.extra.STREAM ${uri} --grant-read-uri-permission -n ${APP}/.MainActivity`);
 };
 const open = () => shell(`am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n ${APP}/.MainActivity`);
 
@@ -64,7 +65,7 @@ function explain() {
   attempt("crashes", () => adb("logcat", "-b", "crash", "-d", "-v", "brief").split("\n").slice(-120).join("\n"));
   attempt("why it last stopped", () => shell(`dumpsys activity exit-info ${APP} | head -40`).trim());
   attempt("starts", () => shell("logcat -d -b events,system -v brief | grep -E 'com.watchmarks.app' | head -40"));
-  attempt("log", () => adb("logcat", "-d", "-v", "brief").split("\n").filter((line) => !/^[DI]\/(AndroidRuntime|Gms)/.test(line) && /ReactNative|AndroidRuntime|hermes|Expo|unknown:|DEBUG|shareinbox/i.test(line)).slice(-60).join("\n"));
+  attempt("log", () => adb("logcat", "-d", "-v", "brief").split("\n").filter((line) => !/^[DI]\/(AndroidRuntime|Gms)/.test(line) && /ReactNative|AndroidRuntime|hermes|Expo|DEBUG|shareinbox/i.test(line)).slice(-60).join("\n"));
 }
 
 const results = [];
