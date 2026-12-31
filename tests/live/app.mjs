@@ -1,6 +1,6 @@
 // Uses the app on an Android emulator with the live project: sign in, share a link, fill in an old bookmark.
 import { writeFileSync } from "node:fs";
-import { adb, APP, nodes, OUT, quote, results, see, share, shell, step, tap, until } from "../stack/phone.mjs";
+import { adb, APP, nodes, OUT, quote, results, see, share, sharePicture, shell, step, tap, until } from "../stack/phone.mjs";
 import { temporaryPerson, withDetails } from "./person.mjs";
 
 await temporaryPerson(async ({ email, password, library }) => {
@@ -24,6 +24,15 @@ await temporaryPerson(async ({ email, password, library }) => {
     share({ text: "https://www.instagram.com/reel/DgyvqyJz0hF/?gwpx=test" });
     await until("The Good Daughter in the library", async () => withDetails(await library(), "The Good Daughter"), 60);
     await see("The Good Daughter");
+  });
+  await step("Sharing a screenshot saves the movie it shows", async () => {
+    // The poster stands in for a screenshot of a post.
+    const poster = await fetch("https://image.tmdb.org/t/p/w780/v31MsWhF9WFh7Qooq6xSBbmJxoG.jpg");
+    if (!poster.ok) throw new Error(`The poster answered ${poster.status}`);
+    writeFileSync(`${OUT}/poster.jpg`, Buffer.from(await poster.arrayBuffer()));
+    adb("push", `${OUT}/poster.jpg`, "/sdcard/Pictures/watchmarks-poster.jpg");
+    await sharePicture("/sdcard/Pictures/watchmarks-poster.jpg");
+    await until("The Menu in the library", async () => withDetails(await library(), "The Menu"), 60);
   });
   await step("Find missing details fills in an old bookmark", async () => {
     await tap("Find missing details");

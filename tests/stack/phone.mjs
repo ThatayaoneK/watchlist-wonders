@@ -12,6 +12,13 @@ const shell = (command) => adb("shell", command);
 const quote = (value) => `'${value.replace(/'/g, "'\\''")}'`;
 const share = ({ text, subject }) => shell(
   `am start -a android.intent.action.SEND -t text/plain ${text === undefined ? "" : `--es android.intent.extra.TEXT ${quote(text)}`} ${subject ? `--es android.intent.extra.SUBJECT ${quote(subject)}` : ""} -n ${APP}/.MainActivity`);
+/** Shares a picture that is already on the phone's shared storage, the way a gallery or the screenshot button does. */
+const sharePicture = async (path) => {
+  shell("content call --method scan_volume --uri content://media --arg external_primary");
+  const row = await until(`${path} in the gallery`, () => shell(`content query --uri content://media/external/images/media --projection _id:_data`).split("\n").find((line) => line.trim().endsWith(path.split("/").pop())));
+  const uri = `content://media/external/images/media/${row.match(/_id=(\d+)/)[1]}`;
+  return shell(`am start -a android.intent.action.SEND -t image/png --eu android.intent.extra.STREAM ${uri} --grant-read-uri-permission -n ${APP}/.MainActivity`);
+};
 const open = () => shell(`am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n ${APP}/.MainActivity`);
 
 async function until(what, check, seconds = 40) {
@@ -75,4 +82,4 @@ async function step(name, run) {
   writeFileSync(`${OUT}/${String(results.length).padStart(2, "0")}-${slug}.png`, execFileSync("adb", ["exec-out", "screencap", "-p"], { maxBuffer: 32e6 }));
 }
 
-export { adb, APP, nodes, open, OUT, quote, results, see, share, shell, sleep, step, tap, until };
+export { adb, APP, nodes, open, OUT, quote, results, see, share, sharePicture, shell, sleep, step, tap, until };

@@ -2,7 +2,7 @@
 // Needs: scripts/start-test-backend.sh, one running Android emulator, and a test build of the app.
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
-import { adb, APP, nodes, open, OUT, quote, results, see, share, shell, sleep, step, tap, until } from "./phone.mjs";
+import { adb, APP, nodes, open, OUT, quote, results, see, share, sharePicture, shell, sleep, step, tap, until } from "./phone.mjs";
 
 const EMAIL = `share${Date.now()}@example.com`;
 const PASSWORD = "testing123";
@@ -110,6 +110,16 @@ await step("A share without text explains itself and saves nothing", async () =>
   await see("nothing to save");
   assert.equal((await captures()).length, before);
   await tap("Dismiss");
+});
+await step("A shared screenshot reaches the server with its picture and becomes an item", async () => {
+  assert.match(shell("cmd package query-activities --brief -a android.intent.action.SEND -t image/png"), new RegExp(APP.replaceAll(".", "\\.")));
+  const [captures0, items0] = [(await captures()).length, (await list(`users/${uid}/bookmarks`)).length];
+  shell("mkdir -p /sdcard/Pictures && screencap -p /sdcard/Pictures/watchmarks-test.png");
+  console.log((await sharePicture("/sdcard/Pictures/watchmarks-test.png")).trim());
+  // No model answers in this test, so the picture is saved without a title.
+  await until("the screenshot in the library", async () => (await list(`users/${uid}/bookmarks`)).length === items0 + 1, 60);
+  assert.equal((await captures()).length, captures0 + 1);
+  await until("the picture to be deleted from the phone", () => shell(`su 0 ls -a /data/data/${APP}/files/shared-images`).trim().split(/\s+/).join() === ".,..");
 });
 await step("A share without a connection waits on the phone", async () => {
   online(false);

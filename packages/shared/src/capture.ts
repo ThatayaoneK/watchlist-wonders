@@ -99,6 +99,15 @@ export function sourceKeyForUrl(value: string): string {
   return identifySource(normalizeSharedUrl(value)).canonicalUrl;
 }
 
+/** A shared picture in base64. Phones make it smaller first, and it must fit in one database document. */
+export const MAX_CAPTURE_IMAGE_LENGTH = 700_000;
+export const CaptureImageSchema = z.object({
+  mimeType: z.literal("image/jpeg"),
+  // A JPEG always starts with these bytes.
+  data: z.string().max(MAX_CAPTURE_IMAGE_LENGTH).regex(/^\/9j\/[A-Za-z0-9+/]+={0,2}$/),
+}).strict();
+export type CaptureImage = z.infer<typeof CaptureImageSchema>;
+
 export const CollectionIdSchema = z.string().min(1).max(128).regex(/^[^/]+$/);
 export const MAX_BOOKMARK_COLLECTIONS = 20;
 
@@ -111,11 +120,13 @@ export const CaptureBookmarkRequestSchema = z.object({
   /** A title the person typed. It always wins over extracted titles. */
   titleOverride: z.string().trim().min(1).max(300).optional(),
   collectionIds: z.array(CollectionIdSchema).max(MAX_BOOKMARK_COLLECTIONS).optional(),
+  /** A screenshot to recognise. It is deleted once it has been looked at. */
+  image: CaptureImageSchema.optional(),
   surface: CaptureBookmarkSurfaceSchema,
   clientCapturedAt: z.string().datetime(),
 }).strict().refine(
-  (value) => Boolean(value.url || value.sharedText?.trim() || value.sharedTitle?.trim() || value.titleOverride),
-  { message: "A URL, shared text, or shared title is required." },
+  (value) => Boolean(value.url || value.sharedText?.trim() || value.sharedTitle?.trim() || value.titleOverride || value.image),
+  { message: "A URL, shared text, shared title, or picture is required." },
 );
 
 /** Firebase callables turn undefined into null, which optional fields reject. Every client sends through this. */

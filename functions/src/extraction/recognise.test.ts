@@ -74,6 +74,27 @@ describe("a post whose text does not name the title", () => {
   });
 });
 
+describe("a screenshot", () => {
+  const image = { mimeType: "image/jpeg", data: "/9j/AAAA" };
+
+  it("is looked at instead of a link", async () => {
+    const { run, ask, loadPicture } = setup([reply(title("Interstellar", 2014))]);
+    expect(await run({ image })).toMatchObject({ status: "matched", candidates: [{ tmdbId: 157336 }] });
+    expect(JSON.stringify(ask.mock.calls[0][1])).toContain("/9j/AAAA");
+    expect(loadPicture).not.toHaveBeenCalled();
+  });
+
+  it("is tried again when there was no answer, but not when nothing was recognised", async () => {
+    expect(await setup([]).run({ image })).toMatchObject({ status: "unresolved", incomplete: true });
+    expect(await setup([reply()]).run({ image })).toMatchObject({ status: "unresolved", incomplete: false });
+  });
+
+  it("counts as a capture of its own", () => {
+    const print = (data: string) => normalizeCaptureRequest({ requestId: "4ff8d3a6-6f0f-4b7e-9f57-0a4f8a1f0c11", image: { mimeType: "image/jpeg", data }, surface: "android_share", clientCapturedAt: "2026-12-31T10:00:00.000Z" }).fingerprint;
+    expect(print("/9j/AAAA")).not.toBe(print("/9j/BBBB"));
+  });
+});
+
 describe("a title that TMDB does not have", () => {
   const answer = () => [reply(title("Village Nights", 2025))];
 

@@ -8,18 +8,19 @@ const failure = (code: string) => Object.assign(new Error(code), { code: `functi
 
 function setup(shares: InboxShare[] = []) {
   const disk = new Map<string, string>();
+  const images = new Map<string, string>();
   const state = { uid: "ann" as string | null, now: 1_000, shares };
   const send = vi.fn(async (request: CaptureBookmarkRequest): Promise<CaptureBookmarkResponse> => ({ status: "processing", captureId: request.requestId }));
   const accepted: string[] = [];
   let entries: InboxEntry[] = [];
   const make = () => new CaptureInbox({
     storage: { getItem: async (key) => disk.get(key) ?? null, setItem: async (key, value) => { disk.set(key, value); } },
-    source: { pending: () => [...state.shares], remove: (ids) => { state.shares = state.shares.filter((item) => !ids.includes(item.id)); } },
+    source: { pending: () => [...state.shares], remove: (ids) => { state.shares = state.shares.filter((item) => !ids.includes(item.id)); }, image: async (key) => images.get(key) ?? null, removeImage: async (key) => { images.delete(key); } },
     currentUid: () => state.uid, now: () => state.now, send,
     onEntries: (_uid, next) => { entries = next; },
     onAccepted: (_uid, entry) => { accepted.push(entry.id); },
   });
-  return { inbox: make(), make, state, send, accepted, entries: () => entries, disk };
+  return { inbox: make(), make, state, send, accepted, entries: () => entries, disk, images };
 }
 
 describe("capture inbox", () => {
@@ -33,6 +34,20 @@ describe("capture inbox", () => {
     expect(test.send.mock.calls[2][0]).toMatchObject({ sharedText: "Arrival (2016)" });
     expect(test.state.shares).toEqual([]);
     expect(test.entries()).toEqual([]);
+  });
+
+  it("sends a screenshot with its picture, and deletes it from the phone once the server has it", async () => {
+    const test = setup([share(1, { text: null, image: true })]);
+    test.images.set(id(1), "/9j/AAAA");
+    test.send.mockRejectedValueOnce(failure("unavailable"));
+    await test.inbox.collect();
+    await test.inbox.flush();
+    expect(test.images.size).toBe(1);
+    expect([...test.disk.values()].join()).not.toContain("/9j/");
+    await test.inbox.flush(true);
+    expect(test.send.mock.calls[1][0]).toMatchObject({ requestId: id(1), surface: "android_share", image: { mimeType: "image/jpeg", data: "/9j/AAAA" } });
+    expect(test.accepted).toEqual([id(1)]);
+    expect(test.images.size).toBe(0);
   });
 
   it("holds shares while signed out and saves them after sign-in", async () => {

@@ -86,13 +86,13 @@ export function parseAnswer(body: unknown): RecognisedTitle[] {
   });
 }
 
-/** Asks a model what the post shows. Never fails: without an answer the post is treated as before. */
-export async function recogniseTitles(source: SourceDetails, sharedText: string | null, deps: RecogniseDeps): Promise<RecognisedTitle[]> {
-  const videoId = source.platform === "youtube" && source.url ? youtubeVideoId(source.url) : null;
-  const picture = !videoId && source.thumbnailUrl ? await deps.loadPicture(source.thumbnailUrl) : null;
+/** Asks a model what the post shows. Never fails: null means there was no answer, and an empty list that nothing was recognised. */
+export async function recogniseTitles(source: SourceDetails, sharedText: string | null, deps: RecogniseDeps, shared: Picture | null = null): Promise<RecognisedTitle[] | null> {
+  const videoId = !shared && source.platform === "youtube" && source.url ? youtubeVideoId(source.url) : null;
+  const picture = shared ?? (!videoId && source.thumbnailUrl ? await deps.loadPicture(source.thumbnailUrl) : null);
   const words = [...new Set([source.title, source.description, sharedText].filter((value): value is string => Boolean(value?.trim())))].join("\n").slice(0, 4000);
   if (!videoId && !picture && words.replace(/https?:\/\/\S+/g, "").trim().length < 15) return [];
-  const caption = { text: `Posted on ${source.platform}${source.author ? ` by ${source.author}` : ""}.\nCaption:\n<<<\n${words || "(none)"}\n>>>` };
+  const caption = { text: `${shared ? "The picture is a screenshot a person took. Ignore the phone's own buttons, comments and other posts around the main one.\n" : ""}Posted on ${source.platform}${source.author ? ` by ${source.author}` : ""}.\nCaption:\n<<<\n${words || "(none)"}\n>>>` };
   const request = (media: object[]) => ({
     systemInstruction: { parts: [{ text: INSTRUCTIONS }] },
     contents: [{ role: "user", parts: [...media, caption] }],
@@ -106,14 +106,14 @@ export async function recogniseTitles(source: SourceDetails, sharedText: string 
     if (answer.status === 200) return parseAnswer(answer.body);
     // The log has the status only. The caption and the key stay out of it.
     console.warn(JSON.stringify({ severity: "WARNING", message: "[recognise] no answer", model, status: answer.status }));
-    if (answer.status === 401 || answer.status === 403 && !videoId) return [];
+    if (answer.status === 401 || answer.status === 403 && !videoId) return null;
     // A private or blocked video cannot be watched, but its cover picture can still be seen.
     if (videoId && answer.status !== 429) {
       const cover = source.thumbnailUrl ? await deps.loadPicture(source.thumbnailUrl) : null;
       media = cover ? [{ inlineData: cover }] : [];
     }
   }
-  return [];
+  return null;
 }
 
 /** A film or series that has a Wikipedia article but is not in the title database. */

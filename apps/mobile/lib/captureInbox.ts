@@ -1,16 +1,19 @@
 import {
   buildShareRequest,
+  extractSharedUrl,
   type CaptureBookmarkRequest,
   type CaptureBookmarkResponse,
 } from "@watchmarks/shared/capture";
 
-export interface InboxShare { id: string; text: string | null; title: string | null; receivedAt: number }
+export interface InboxShare { id: string; text: string | null; title: string | null; receivedAt: number; image?: boolean }
 
 export interface InboxEntry {
   id: string;
   label: string;
   /** Null when the other app shared nothing that can be saved. */
   request: CaptureBookmarkRequest | null;
+  /** The picture stays in the phone's own storage and is added when this is sent. */
+  image?: boolean;
   state: "waiting" | "rejected";
   attempts: number;
   nextAttemptAt: number;
@@ -21,7 +24,7 @@ export interface InboxEntry {
 
 export interface InboxDeps {
   storage: { getItem(key: string): Promise<string | null>; setItem(key: string, value: string): Promise<void> };
-  source: { pending(): InboxShare[]; remove(ids: string[]): void } | null;
+  source: { pending(): InboxShare[]; remove(ids: string[]): void; image(id: string): Promise<string | null>; removeImage(id: string): Promise<void> } | null;
   currentUid(): string | null;
   send(request: CaptureBookmarkRequest): Promise<CaptureBookmarkResponse>;
   now(): number;
@@ -72,6 +75,7 @@ export class CaptureInbox {
   async dismiss(id: string): Promise<void> {
     const uid = this.deps.currentUid();
     if (uid) await this.change(uid, (entries) => entries.filter((entry) => entry.id !== id));
+    await this.dropImage(id);
   }
 
   /** Sends everything that is due. Calls made while it runs are folded into one more pass. */
@@ -109,8 +113,10 @@ export class CaptureInbox {
       // The account can change while an earlier entry is being sent.
       if (this.deps.currentUid() !== uid) return;
       try {
-        const response = await this.deps.send(entry.request);
+        const data = entry.image ? await this.deps.source?.image(entry.id) : null;
+        const response = await this.deps.send(data ? { ...entry.request, image: { mimeType: "image/jpeg", data } } : entry.request);
         await this.change(uid, (entries) => entries.filter((item) => item.id !== entry.id));
+        if (entry.image) await this.dropImage(entry.id);
         this.deps.onAccepted(uid, entry, response);
       } catch (error) {
         const code = codeOf(error);
@@ -132,13 +138,26 @@ export class CaptureInbox {
     }
   }
 
+  /** A picture that can't be deleted now only takes up a little room. */
+  private async dropImage(id: string): Promise<void> {
+    await this.deps.source?.removeImage(id).catch(() => undefined);
+  }
+
   private fromShare(share: InboxShare, uid: string): InboxEntry {
     const capturedAt = new Date(share.receivedAt).toISOString();
+    if (share.image) {
+      const text = share.text?.trim();
+      const url = extractSharedUrl(null, text);
+      const request: CaptureBookmarkRequest = {
+        requestId: share.id, surface: "android_share", clientCapturedAt: capturedAt, expectedOwnerId: uid, ...(url ? { url } : {}), ...(text ? { sharedText: text } : {}),
+      };
+      return { ...this.entry(request), image: true, label: (text || "Screenshot").slice(0, 100) };
+    }
     const built = buildShareRequest({ requestId: share.id, text: share.text, title: share.title, surface: "android_share", capturedAt });
     if (built.ok) return this.entry({ ...built.request, expectedOwnerId: uid });
     return {
       id: share.id, label: share.title?.slice(0, 100) || "Shared item", request: null, state: "rejected", attempts: 0, nextAttemptAt: 0,
-      message: "That app didn't share a link or any text, so there is nothing to save.",
+      message: "That app didn't share a link, a readable picture or any text, so there is nothing to save.",
     };
   }
 

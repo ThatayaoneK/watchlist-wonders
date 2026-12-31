@@ -14,7 +14,9 @@ export function normalizeCaptureRequest(request: Omit<CaptureBookmarkRequest, "s
   const text = request.sharedText?.trim() || null;
   // With no link, the title field of a manual save is what the person typed.
   const typedTitle = request.titleOverride ?? (request.surface === "manual" && !url ? title : null);
-  const fingerprintBasis = dedupeUrl ?? `${typedTitle ?? title ?? ""}\n${text ?? ""}`.trim().toLowerCase().replace(/\s+/g, " ");
+  // Two different screenshots without text are two different captures.
+  const picture = request.image ? `\nimage:${createHash("sha256").update(request.image.data).digest("hex")}` : "";
+  const fingerprintBasis = dedupeUrl ?? `${typedTitle ?? title ?? ""}\n${text ?? ""}`.trim().toLowerCase().replace(/\s+/g, " ").concat(picture);
   return {
     ...request,
     url,

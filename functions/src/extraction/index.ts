@@ -3,7 +3,7 @@ import { safeFetcher } from "./http";
 import { yearFrom } from "./html";
 import { CONFIRM_CAP, rankTitles, scoreTitle, type ScoredTitle } from "./match";
 import { extractFromProvider } from "./providers";
-import { findOnWikipedia, recogniseTitles, type RecogniseDeps, type WebTitle } from "./recognise";
+import { findOnWikipedia, recogniseTitles, type Picture, type RecogniseDeps, type WebTitle } from "./recognise";
 import { signalsFromShareText, signalsFromTitle, sourceKindFromText, structuredSignal } from "./signals";
 import { createTmdbClient, TmdbUnavailableError, type TmdbClient, type TmdbDetails, type TmdbEpisode, type TmdbTitle } from "./tmdb";
 import type { Fetcher, KnownIds, SourceDetails, TitleSignal } from "./types";
@@ -16,6 +16,8 @@ export interface ExtractionInput {
   title?: string | null;
   /** Typed by the person, so it is a title and not a caption. */
   typedTitle?: string | null;
+  /** A screenshot the person shared. */
+  image?: Picture | null;
 }
 
 export interface ExtractionDeps {
@@ -102,7 +104,9 @@ function outcome(source: SourceDetails, candidates: TitleCandidate[]): Extractio
 async function lookAtPost(
   source: SourceDetails, input: ExtractionInput, typed: boolean, fromText: Extraction, client: TmdbClient, fetcher: Fetcher, recognise: RecogniseDeps,
 ): Promise<Extraction> {
-  const seen = await recogniseTitles(source, input.text ?? input.title ?? null, recognise);
+  const seen = await recogniseTitles(source, input.text ?? input.title ?? null, recognise, input.image);
+  // A screenshot says nothing without the model, so the capture waits and tries again.
+  if (!seen) return input.image && !fromText.candidates.length ? { ...fromText, incomplete: true } : fromText;
   if (!seen.length) return fromText;
   const found = await identifyTitles(client, source, seen.flatMap((title) => (title.originalTitle && title.originalTitle !== title.title ? [title, { ...title, title: title.originalTitle }] : [title])));
   const exact = found.filter((item) => item.breakdown.title >= 0.98 && item.breakdown.year > 0);
@@ -159,7 +163,7 @@ export async function extractContent(input: ExtractionInput, deps: ExtractionDep
     if (known) return { source, status: "matched", candidates: [known], confidence: 1, incomplete: false };
     const candidates = all.length ? await identifyTitles(client, source, all) : [];
     const fromText = outcome(source, candidates);
-    if (fromText.status === "matched" || !deps.recognise || !input.url) return fromText;
+    if (fromText.status === "matched" || !deps.recognise || (!input.url && !input.image)) return fromText;
     return await lookAtPost(source, input, typed.length > 0, fromText, client, fetcher, deps.recognise);
   } catch (error) {
     if (error instanceof TmdbUnavailableError) return empty(true);
