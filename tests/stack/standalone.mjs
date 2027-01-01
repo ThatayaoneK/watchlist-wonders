@@ -73,6 +73,16 @@ await Promise.all([
   db.doc(`users/${other}/bookmarks/a`).set({ title: "Heat" }), db.doc("publicBookmarkOwners/theirs").set({ uid: other }), db.doc("publicBookmarks/theirs").set({ title: "Heat" }),
   db.doc("bookmarkMigrationBackups/theirs").set({ sourcePath: `users/${other}/bookmarks/a` }),
 ]);
+assert.equal((await post(`${base}/profilePicture`, { data: {} })).status, 401);
+const picture = `data:image/jpeg;base64,${Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16]).toString("base64")}`;
+assert.deepEqual((await call("profilePicture", {})).body.result, { image: null });
+for (const image of ["data:image/svg+xml;base64,PHN2Zz4=", "https://example.com/me.jpg", `${picture}${"A".repeat(200_000)}`]) assert.equal((await call("profilePicture", { image })).status, 400);
+await call("profilePicture", { image: picture });
+assert.deepEqual((await call("profilePicture", {})).body.result, { image: picture });
+await call("profilePicture", { image: null });
+assert.deepEqual((await call("profilePicture", {})).body.result, { image: null });
+// Left in place, so that deleting the account has to take it along.
+await call("profilePicture", { image: picture });
 const mine = [`avatars/${localId}/1.png`, `attachments/${localId}/a/1.pdf`];
 const theirs = [`avatars/${other}/1.png`, `attachments/${other}/a/1.pdf`];
 await Promise.all([...mine, ...theirs].map((path) => files.file(path).save("a file")));

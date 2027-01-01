@@ -138,3 +138,7 @@ export async function reportClientError(payload: {
 
 /** Deletes the library, the files and the sign-in. It cannot be undone. */
 export const deleteAccount = (): Promise<{ ok: true }> => call("deleteAccount", { confirm: "DELETE" });
+
+export const getProfilePicture = async (): Promise<string | null> => (await call<object, { image: string | null }>("profilePicture", {})).image;
+/** Null removes it. */
+export const setProfilePicture = async (image: string | null): Promise<string | null> => (await call<object, { image: string | null }>("profilePicture", { image })).image;
