@@ -9,6 +9,7 @@ import { SocialAccounts } from "../../components/SocialAccounts";
 import { forgetPushToken, loadDigest, registerForPush, saveDigest } from "../../lib/digest";
 import { auth } from "../../lib/firebase";
 import { forgetGoogleAccount } from "../../lib/googleSignIn";
+import { removeCopies } from "../../lib/sync";
 import { color, font, space } from "../../lib/theme";
 
 const hourLabel = (hour: number) => new Date(2000, 0, 1, hour).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -40,7 +41,9 @@ export default function SettingsScreen() {
     setLeaving(true);
     // Signing out must work without a connection too.
     await Promise.race([Promise.allSettled([forgetPushToken(), forgetGoogleAccount()]), new Promise((resolve) => setTimeout(resolve, 3_000))]);
+    const owner = auth.currentUser?.uid;
     await signOut(auth);
+    if (owner) removeCopies(owner);
   };
 
   return (

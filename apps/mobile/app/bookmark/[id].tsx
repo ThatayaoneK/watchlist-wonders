@@ -3,7 +3,7 @@ import { Alert, Image, Linking, ScrollView, StyleSheet, Text, View } from "react
 import { LinearGradient } from "expo-linear-gradient";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import type { Bookmark } from "@watchmarks/shared/database";
-import { bookmarkGenres, isUnresolvedBookmark } from "@watchmarks/shared/library";
+import { bookmarkGenres, isUnresolvedBookmark, MAX_COLLECTIONS } from "@watchmarks/shared/library";
 import { Cover, ProviderBadge, tint } from "../../components/Cover";
 import { useLibrary } from "../../components/LibraryProvider";
 import { useReminders } from "../../components/ReminderProvider";
@@ -18,7 +18,6 @@ import { createCollection, deleteBookmark, updateBookmark, updateStatus } from "
 import { color, font, space } from "../../lib/theme";
 
 const STATUSES: Array<[Bookmark["status"], IconName]> = [["backlog", "bookmark"], ["watching", "play"], ["done", "check"], ["dropped", "slash"]];
-const MAX_COLLECTIONS = 20;
 
 export default function BookmarkScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();

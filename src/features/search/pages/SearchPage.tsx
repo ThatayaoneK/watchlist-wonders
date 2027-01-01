@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { Loader2, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LibraryCard } from "@/features/library/components/LibraryCard";
+import { Selectable, SelectButton } from "@/features/library/components/Selectable";
 import { useAllLibraryBookmarks } from "@/features/library/useLibraryBookmarks";
 import { useCollections } from "@/features/library/useCollections";
 import { bookmarkGenres, LIBRARY_SORTS } from "@watchmarks/shared/library";
@@ -43,6 +44,7 @@ export default function SearchPage() {
   }, { replace: true });
 
   return (
+    <Selectable bookmarks={visible}>
     <main className="min-h-screen px-5 pb-24 pt-28 text-white sm:px-10 lg:px-14">
       <header className="mx-auto max-w-5xl">
         <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">{collectionName ? "Collection" : "Your saved library"}</p>
@@ -70,8 +72,9 @@ export default function SearchPage() {
       </header>
 
       <section className="mx-auto mt-10 max-w-7xl" aria-labelledby="saved-results-title">
-        <div className="mb-5 flex items-end justify-between gap-4">
-          <h2 id="saved-results-title" className="text-xl font-semibold">Saved results</h2>
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
+          <h2 id="saved-results-title" className="flex-1 text-xl font-semibold">Saved results</h2>
+          {results.length > 0 && <SelectButton all={results.map((item) => item.id)} />}
           <span className="flex items-center gap-2 text-sm text-white/45" aria-live="polite">
             {library.isFetchingNextPage && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
             {results.length} found{isNarrowed && !library.isComplete ? " so far" : ""}
@@ -99,6 +102,7 @@ export default function SearchPage() {
         )}
       </section>
     </main>
+    </Selectable>
   );
 }
 

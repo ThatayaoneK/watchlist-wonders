@@ -55,6 +55,7 @@ function nodes() {
 }
 const see = (words, seconds) => until(`"${words}" on screen`, () => nodes().find((node) => node.text.includes(words)), seconds);
 const tap = async (words) => { const node = await see(words); shell(`input tap ${node.x} ${node.y}`); await sleep(600); };
+const hold = async (words) => { const node = await see(words); shell(`input swipe ${node.x} ${node.y} ${node.x} ${node.y} 1200`); await sleep(600); };
 
 /** Prints what the phone showed and logged, so a failure can be understood from the job log alone. */
 function explain() {
@@ -83,4 +84,4 @@ async function step(name, run) {
   writeFileSync(`${OUT}/${String(results.length).padStart(2, "0")}-${slug}.png`, execFileSync("adb", ["exec-out", "screencap", "-p"], { maxBuffer: 32e6 }));
 }
 
-export { adb, APP, nodes, open, OUT, quote, results, see, share, sharePicture, shell, sleep, step, tap, until };
+export { adb, APP, hold, nodes, open, OUT, quote, results, see, share, sharePicture, shell, sleep, step, tap, until };

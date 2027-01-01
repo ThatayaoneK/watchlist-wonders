@@ -11,6 +11,7 @@ import { Bell } from "../../components/Bell";
 import { Cover, ProviderBadge } from "../../components/Cover";
 import { useDock } from "../../components/Dock";
 import { useLibrary } from "../../components/LibraryProvider";
+import { useSelection } from "../../components/Selection";
 import { Button, Chip, Field, Glow, IconButton, Message, text } from "../../components/ui";
 import { coverUrl, shortTitle } from "../../lib/cover";
 import { errorText, retryExtraction } from "../../lib/functions";
@@ -27,7 +28,7 @@ export default function LibraryScreen() {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const params = useLocalSearchParams<{ collection?: string; attention?: string }>();
-  const { items, hidden, collections, failed, retry } = useLibrary();
+  const { items, hidden, collections, failed, offline, retry } = useLibrary();
   const [search, setSearch] = useState("");
   // Keeps the result on screen after the last item was filled in.
   const [lookedUp, setLookedUp] = useState(false);
@@ -50,6 +51,11 @@ export default function LibraryScreen() {
   const toggle = (key: keyof LibraryFilters, value: string) => setFilters((old) => ({ ...old, [key]: old[key] === value ? undefined : value }));
   const clear = () => { setFilters({}); setSearch(""); router.setParams({ collection: undefined }); };
   const open = (id: string) => router.push(`/bookmark/${id}`);
+  const selection = useSelection();
+  // While choosing, a tap adds or takes off. Otherwise it opens, and holding starts the choosing.
+  const tile = (id: string) => selection.ids
+    ? { selected: selection.ids.has(id), onPress: () => selection.toggle(id) }
+    : { onPress: () => open(id), onLongPress: () => selection.start(id) };
   const columns = width >= 600 ? 5 : 3;
   const cell = Math.floor((width - space.lg * 2 - GAP * (columns - 1)) / columns);
 
@@ -74,6 +80,7 @@ export default function LibraryScreen() {
             {filterCount > 0 && <View pointerEvents="none" style={styles.count}><Text style={styles.countText}>{filterCount}</Text></View>}
           </View>
         </View>
+        {offline && items && <View accessibilityLiveRegion="polite" style={styles.offline}><Feather name="wifi-off" size={15} color={color.muted} /><Text style={[text.muted, { flex: 1 }]}>No connection. Changes are kept and sent later.</Text></View>}
         {showFilters && (
           <View style={styles.filters}>
             <Options title="Sort" options={LIBRARY_SORTS} value={sort} onPick={(value) => setSort(value as LibrarySort)} />
@@ -87,13 +94,14 @@ export default function LibraryScreen() {
         <FlatList
           key={columns}
           data={shown}
+          extraData={selection.ids}
           numColumns={columns}
           keyExtractor={(item) => item.id}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           columnWrapperStyle={{ gap: GAP }}
           contentContainerStyle={[styles.list, { paddingBottom: dock + space.md }]}
-          renderItem={({ item }) => <Tile item={item} width={cell} onPress={() => open(item.id)} />}
+          renderItem={({ item }) => <Tile item={item} width={cell} {...tile(item.id)} />}
           ListHeaderComponent={bookmarks.length === 0 ? null : (
             <View style={styles.lead}>
               {browsing && next && <Featured pick={next} onPress={() => open(next.bookmark.id)} />}
@@ -114,7 +122,7 @@ export default function LibraryScreen() {
                 <View style={{ gap: space.md }}>
                   <Text accessibilityRole="header" style={text.heading}>Continue watching</Text>
                   <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.bleed} contentContainerStyle={styles.rail}>
-                    {watching.map((item) => <Tile key={item.id} item={item} width={cell} onPress={() => open(item.id)} />)}
+                    {watching.map((item) => <Tile key={item.id} item={item} width={cell} {...tile(item.id)} />)}
                   </ScrollView>
                 </View>
               )}
@@ -123,7 +131,10 @@ export default function LibraryScreen() {
                   <Text accessibilityRole="header" style={text.heading} numberOfLines={1}>{browsing ? "All saved" : collectionName ?? (filters.attention && filterCount === 1 && !search.trim() ? "Needs a title" : "Results")}</Text>
                   <Text style={text.muted}>{shown.length === 1 ? "1 item" : `${shown.length} items`}</Text>
                 </View>
-                {!browsing && <Button kind="quiet" icon="x" label="Show all" onPress={clear} />}
+                {!browsing && !selection.ids && <Button kind="quiet" icon="x" label="Show all" onPress={clear} />}
+                {shown.length > 0 && (selection.ids
+                  ? <Button kind="quiet" label="Select all" onPress={() => selection.add(shown.map((item) => item.id))} />
+                  : <Button kind="quiet" icon="check-circle" label="Select" onPress={() => selection.start()} />)}
               </View>
             </View>
           )}
@@ -194,18 +205,24 @@ function Featured({ pick: { bookmark: item, reason }, onPress }: { pick: Pick; o
   );
 }
 
-function Tile({ item, width, onPress }: { item: Bookmark; width: number; onPress: () => void }) {
+/** `selected` is only set while items are being chosen. */
+function Tile({ item, width, selected, onPress, onLongPress }: { item: Bookmark; width: number; selected?: boolean; onPress: () => void; onLongPress?: () => void }) {
   const unresolved = isUnresolvedBookmark(item);
   const attention = item.metadata?.resolution_status === "needs_selection" ? "Choose a title" : "Needs a title";
   const detail = [unresolved ? PROVIDER_LABELS[item.provider] : TYPE_LABELS[item.type], !unresolved && item.release_year].filter(Boolean).join(" · ");
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={[item.title, detail, STATUS_LABELS[item.status], unresolved && attention].filter(Boolean).join(", ")} onPress={onPress} style={({ pressed }) => [{ width, gap: 2 }, pressed && { opacity: 0.7 }]}>
+    <Pressable accessibilityRole={selected === undefined ? "button" : "checkbox"} accessibilityState={selected === undefined ? undefined : { checked: selected }} accessibilityHint={onLongPress && "Hold to select"} onLongPress={onLongPress} delayLongPress={350} accessibilityLabel={[item.title, detail, STATUS_LABELS[item.status], unresolved && attention].filter(Boolean).join(", ")} onPress={onPress} style={({ pressed }) => [{ width, gap: 2 }, pressed && { opacity: 0.7 }]}>
       <Cover url={item.poster_url} provider={item.provider} width={width} style={{ marginBottom: 6 }}>
         {unresolved && <View style={[styles.corner, { right: 6, backgroundColor: color.warning }]}><Feather name="help-circle" size={14} color="#000" /></View>}
         {!unresolved && coverUrl(item.poster_url) && <View style={styles.source}><ProviderBadge provider={item.provider} /></View>}
         {item.status === "done" && <View style={[styles.corner, { left: 6, backgroundColor: color.success }]}><Feather name="check" size={14} color="#000" /></View>}
         {item.status === "watching" && <View style={[styles.corner, { left: 6, backgroundColor: color.primary }]}><Feather name="play" size={12} color="#fff" /></View>}
         {item.status === "scheduled" && <View style={[styles.corner, { left: 6, backgroundColor: color.text }]}><Feather name="calendar" size={12} color="#000" /></View>}
+        {selected !== undefined && (
+          <View style={[styles.choice, selected && styles.chosen]}>
+            <View style={[styles.tick, selected && styles.ticked]}>{selected && <Feather name="check" size={18} color="#fff" />}</View>
+          </View>
+        )}
       </Cover>
       <Text style={styles.tileTitle} numberOfLines={2}>{shortTitle(item.title)}</Text>
       <Text style={styles.tileDetail} numberOfLines={1}>{detail}</Text>
@@ -249,6 +266,7 @@ const styles = StyleSheet.create({
   search: { flexDirection: "row", gap: space.sm },
   count: { position: "absolute", top: -5, right: -5, minWidth: 20, height: 20, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: color.primary },
   countText: { color: "#fff", fontSize: 11, fontFamily: font.bold },
+  offline: { flexDirection: "row", alignItems: "center", gap: space.sm },
   filters: { gap: space.md, paddingTop: space.xs },
   list: { flexGrow: 1, paddingHorizontal: space.lg, gap: space.lg },
   lead: { gap: space.xl },
@@ -262,6 +280,10 @@ const styles = StyleSheet.create({
   attention: { flexDirection: "row", alignItems: "center", gap: space.md, padding: space.md, borderRadius: 12, borderWidth: 1, borderColor: "rgba(200,169,107,0.3)", backgroundColor: "rgba(200,169,107,0.1)" },
   attentionIcon: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(200,169,107,0.16)" },
   corner: { position: "absolute", top: 6, width: 22, height: 22, borderRadius: 11, alignItems: "center", justifyContent: "center" },
+  choice: { ...StyleSheet.absoluteFillObject, alignItems: "center", justifyContent: "center", borderRadius: radius, backgroundColor: "rgba(20,20,20,0.35)" },
+  chosen: { backgroundColor: "rgba(20,20,20,0.55)", borderWidth: 3, borderColor: color.primary },
+  tick: { width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: "#fff", backgroundColor: "rgba(0,0,0,0.35)" },
+  ticked: { backgroundColor: color.primary, borderColor: color.primary },
   source: { position: "absolute", right: 6, bottom: 6 },
   tileTitle: { color: color.text, fontSize: 13, lineHeight: 17, fontFamily: font.medium },
   tileDetail: { color: color.muted, fontSize: 12, lineHeight: 16, fontFamily: font.regular },

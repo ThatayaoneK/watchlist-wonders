@@ -2,7 +2,7 @@
 // Needs: scripts/start-test-backend.sh, one running Android emulator, and a test build of the app.
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
-import { adb, APP, nodes, open, OUT, quote, results, see, share, sharePicture, shell, sleep, step, tap, until } from "./phone.mjs";
+import { adb, APP, hold, nodes, open, OUT, quote, results, see, share, sharePicture, shell, sleep, step, tap, until } from "./phone.mjs";
 
 const EMAIL = `share${Date.now()}@example.com`;
 const PASSWORD = "testing123";
@@ -218,6 +218,38 @@ await step("The bell counts it, and Watched takes it away", async () => {
   await until("the reminder to be gone", async () => (await schedules()).length === 0);
   const item = (await list(`users/${uid}/bookmarks`)).find((entry) => entry.media?.mapValue.fields.title.stringValue === "Reminder film");
   assert.equal(item.library.mapValue.fields.state.stringValue, "watched");
+});
+
+const titled = async (title) => (await list(`users/${uid}/bookmarks`)).find((entry) => entry.media?.mapValue.fields.title.stringValue === title);
+const search = async (words) => { await tap("Search your library"); shell(`input text ${words}`); };
+await step("Holding a poster selects it, and Delete removes it", async () => {
+  shell("input keyevent KEYCODE_BACK");
+  await search("Reminder");
+  await hold("Reminder film,");
+  await see("1 selected");
+  await tap("Delete");
+  const sure = await until("the question", () => nodes().filter((node) => node.text.trim().toLowerCase() === "delete").at(-1));
+  shell(`input tap ${sure.x} ${sure.y}`);
+  await until("the item to be gone", async () => !(await titled("Reminder film")));
+});
+await step("The library opens without a connection, and a change is kept", async () => {
+  await sleep(3_000);
+  shell(`am force-stop ${APP}`);
+  online(false);
+  await sleep(3_000);
+  open();
+  await search("own");
+  await hold("My own film,");
+  await tap("Watched");
+  await sleep(2_000);
+  assert.notEqual((await titled("My own film")).library.mapValue.fields.state.stringValue, "watched");
+});
+await step("The change is sent after the app was closed and the connection is back", async () => {
+  shell(`am force-stop ${APP}`);
+  online(true);
+  await sleep(4_000);
+  open();
+  await until("the change", async () => (await titled("My own film")).library.mapValue.fields.state.stringValue === "watched", 60);
 });
 
 writeFileSync(`${OUT}/results.txt`, `${results.join("\n")}\n`);
