@@ -182,7 +182,7 @@ await step("A reminder chosen while adding is set for the new item", async () =>
   await see("Your phone will remind you");
   await tap("Paste a link or type a title").catch(() => tap("Reminder film"));
   shell("input keyevent 66");
-  const allow = await until("Android's question about notifications", () => nodes().find((node) => node.text.trim() === "Allow"));
+  const allow = await until("Android's question about notifications", () => nodes().find((node) => node.text.trim().toLowerCase() === "allow"));
   shell(`input tap ${allow.x} ${allow.y}`);
   const [reminder] = await until("the reminder", async () => (await schedules()).length && schedules());
   const items = await list(`users/${uid}/bookmarks`);
