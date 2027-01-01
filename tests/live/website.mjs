@@ -54,7 +54,11 @@ await temporaryPerson(async ({ email, password, library, exists }) => {
       await page.getByRole("button", { name: "I watched S1 E1" }).click({ timeout: 10_000 });
       await page.getByText(/You stopped at S1 E1/).waitFor({ timeout: 10_000 });
       await page.getByRole("button", { name: "I watched S1 E2" }).waitFor({ timeout: 10_000 });
-      report((await library()).some((item) => item.id === saved.id && item.library.episodesWatched === 1 && item.library.totalEpisodes > 50), "An episode can be marked as watched");
+      // The page shows it before the server has it.
+      const stored = async () => (await library()).some((item) => item.id === saved.id && item.library.episodesWatched === 1 && item.library.totalEpisodes > 50);
+      let marked = await stored();
+      for (let tries = 0; !marked && tries < 10; tries++) { await page.waitForTimeout(1_000); marked = await stored(); }
+      report(marked, "An episode can be marked as watched");
       await page.getByRole("button", { name: "Trailer" }).click({ timeout: 10_000 });
       const player = page.frameLocator("iframe[title$=trailer]");
       await player.locator("video, .ytp-error, #player").first().waitFor({ timeout: 20_000 });
