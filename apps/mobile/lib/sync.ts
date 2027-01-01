@@ -30,6 +30,24 @@ function outbox(owner: string): Outbox {
 export const change = (name: Name, id: string, kind: Edit["kind"], data: Stored = {}): Promise<void> => outbox(uid()).add({ collection: name, id, kind, data });
 export const newId = (name: Name): string => doc(mine(name)).id;
 
+/** Whether someone's library is kept on this phone. It is, unless they turned it off. */
+const keeping = new Map<string, Promise<boolean>>();
+const keepKey = (owner: string) => `keep-library:${owner}`;
+export function keepsCopies(owner = uid()): Promise<boolean> {
+  let answer = keeping.get(owner);
+  if (!answer) keeping.set(owner, answer = AsyncStorage.getItem(keepKey(owner)).then((value) => value !== "no", () => true));
+  return answer;
+}
+/** What the server last said, so that turning it on works at once. */
+const latest = new Map<string, Docs>();
+export async function setKeepsCopies(keep: boolean): Promise<void> {
+  const owner = uid();
+  await AsyncStorage.setItem(keepKey(owner), keep ? "yes" : "no");
+  keeping.set(owner, Promise.resolve(keep));
+  if (!keep) return removeCopies(owner);
+  for (const name of COLLECTIONS) { const docs = latest.get(`${owner}:${name}`); if (docs) saveCopy(owner, name, docs); }
+}
+
 const fileFor = (owner: string, name: Name) => new File(Paths.document, `library-${owner}-${name}.json`);
 async function readCopy(owner: string, name: Name): Promise<Docs | null> {
   try {
@@ -68,7 +86,12 @@ export function watch(name: Name, source: Query, { onDocs, onLive, onError }: Wa
   let copy: Docs | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let unsaved: Docs | null = null;
-  const save = () => { clearTimeout(timer); if (unsaved && auth.currentUser?.uid === owner) saveCopy(owner, name, unsaved); unsaved = null; };
+  const save = () => {
+    clearTimeout(timer);
+    const docs = unsaved;
+    unsaved = null;
+    if (docs) void keepsCopies(owner).then((keep) => { if (keep && auth.currentUser?.uid === owner) saveCopy(owner, name, docs); });
+  };
   const keep = (docs: Docs) => { unsaved = docs; clearTimeout(timer); timer = setTimeout(save, SAVE_AFTER_MS); };
   const show = (docs: Docs) => { copy = docs; onDocs(docs); };
 
@@ -85,11 +108,12 @@ export function watch(name: Name, source: Query, { onDocs, onLive, onError }: Wa
     if (fromServer && !snapshot.docChanges().length) return;
     fromServer = true;
     const docs: Docs = new Map(snapshot.docs.map((item) => [item.id, item.data()]));
+    latest.set(`${owner}:${name}`, docs);
     show(docs);
     keep(docs);
   }, onError);
 
-  void Promise.all([readCopy(owner, name), box.open()]).then(([saved]) => {
+  void Promise.all([keepsCopies(owner).then((keep) => (keep ? readCopy(owner, name) : null)), box.open()]).then(([saved]) => {
     if (stopped) return;
     if (saved) show(applyEdits(saved, box.pending(name)));
     stopServer = listen();

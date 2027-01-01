@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
+import Feather from "@expo/vector-icons/Feather";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCaptures } from "../components/CaptureProvider";
 import { ProviderBadge } from "../components/Cover";
@@ -8,13 +9,15 @@ import { useReminders } from "../components/ReminderProvider";
 import { ReminderPicker } from "../components/ReminderPicker";
 import { Button, Card, Chip, Field, Section, text } from "../components/ui";
 import { errorText } from "../lib/functions";
-import { space } from "../lib/theme";
+import { savedWhenOnline, useOnline } from "../lib/online";
+import { color, space } from "../lib/theme";
 
 export default function AddScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ collection?: string }>();
   const { collections } = useLibrary();
   const { save } = useCaptures();
+  const online = useOnline();
   const { setWhenSaved } = useReminders();
   const [remindAt, setRemindAt] = useState<Date | null>(null);
   const [input, setInput] = useState("");
@@ -47,6 +50,12 @@ export default function AddScreen() {
           </View>
         </Section>
       )}
+      {!online && (
+        <Card style={styles.offline}>
+          <Feather name="wifi-off" size={20} color={color.gold} />
+          <View style={{ flex: 1, gap: 2 }}><Text style={text.item}>You're offline</Text><Text style={text.muted}>{savedWhenOnline()}.</Text></View>
+        </Card>
+      )}
       <Button kind="primary" icon="bookmark" label="Save" busy={busy} disabled={!input.trim()} onPress={() => void add()} />
       <Card>
         <Text style={text.item}>Save without opening Watchmarks</Text>
@@ -60,5 +69,6 @@ export default function AddScreen() {
 
 const styles = StyleSheet.create({
   content: { padding: space.lg, gap: space.xl },
+  offline: { flexDirection: "row", alignItems: "center" },
   wrap: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
 });

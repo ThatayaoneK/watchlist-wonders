@@ -7,6 +7,13 @@
 3. The queue sends it to `captureBookmark` with one fixed request id, so a retry can't create a second item. Network failures are retried, and again whenever the app is opened.
 4. The app follows the capture and shows Saved, Already saved, Choose a title or Saved as a link.
 
+## Without a connection
+
+- A new bookmark waits in the capture inbox (`lib/captureInbox.ts`). The app says "Your bookmark will be saved when you're online", lists it under the library, save history and Settings > Offline saving, and sends it as soon as the phone is connected and the app is open.
+- The library itself is kept in files on the phone (`lib/sync.ts`), with its covers in the picture cache. Settings > Offline saving turns this off and deletes the files. Changes that were not sent yet are always kept.
+
+The daily digest is not in the app's settings, because its server part needs Google billing.
+
 ## Settings needed for a build
 
 | Variable | Needed for |

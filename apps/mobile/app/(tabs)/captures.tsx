@@ -9,6 +9,7 @@ import { useCaptures } from "../../components/CaptureProvider";
 import { Cover } from "../../components/Cover";
 import { useDock } from "../../components/Dock";
 import { useLibrary } from "../../components/LibraryProvider";
+import { Waiting } from "../../components/Waiting";
 import { Button, Glow, Message, ScreenHeader, text, type IconName } from "../../components/ui";
 import { shortTitle } from "../../lib/cover";
 import { watchCaptures } from "../../lib/library";
@@ -34,9 +35,10 @@ export default function CapturesScreen() {
   const { resend } = useCaptures();
   const { items } = useLibrary();
   const [records, setRecords] = useState<CaptureRecord[] | null>(null);
+  const [live, setLive] = useState(true);
   const [failed, setFailed] = useState(false);
   const [run, setRun] = useState(0);
-  useEffect(() => { setFailed(false); return watchCaptures(setRecords, () => setFailed(true)); }, [run]);
+  useEffect(() => { setFailed(false); return watchCaptures((next, fromServer) => { setRecords(next); setLive(fromServer); }, () => setFailed(true)); }, [run]);
 
   const row = ({ item, index }: { item: CaptureRecord; index: number }) => {
     const bookmark = items?.find((entry) => entry.bookmark.id === item.bookmarkId)?.bookmark;
@@ -67,7 +69,7 @@ export default function CapturesScreen() {
       <ScreenHeader title="Save history" detail="Everything you shared or added, and what happened to it."><Bell /></ScreenHeader>
       {failed ? <Message icon="wifi-off" title="Couldn't load your save history" action={{ label: "Try again", onPress: () => setRun(run + 1) }} />
         : !records ? <Message busy title="Loading" />
-        : <FlatList data={records} keyExtractor={(item) => item.id} contentContainerStyle={[styles.content, { paddingBottom: dock + space.md }]} renderItem={row} ListEmptyComponent={<Message icon="clock" title="Nothing saved yet" detail="Everything you share to Watchmarks is listed here." />} />}
+        : <FlatList data={records} keyExtractor={(item) => item.id} contentContainerStyle={[styles.content, { paddingBottom: dock + space.md }]} renderItem={row} ListHeaderComponent={<Waiting />} ListEmptyComponent={!live ? <Message icon="wifi-off" title="Your save history needs a connection" detail="It will show here when you're online." /> : <Message icon="clock" title="Nothing saved yet" detail="Everything you share to Watchmarks is listed here." />} />}
     </View>
   );
 }

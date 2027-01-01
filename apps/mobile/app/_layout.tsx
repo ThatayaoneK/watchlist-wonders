@@ -60,6 +60,8 @@ export default function RootLayout() {
                   <Stack.Screen name="bookmark/[id]" options={{ title: "", headerTransparent: true, headerStyle: { backgroundColor: "transparent" } }} />
                   <Stack.Screen name="tonight" options={{ title: "What to watch" }} />
                   <Stack.Screen name="notifications" options={{ title: "Notifications" }} />
+                  <Stack.Screen name="profile" options={{ title: "Profile" }} />
+                  <Stack.Screen name="offline" options={{ title: "Offline saving" }} />
                   <Stack.Screen name="remind/[id]" options={{ title: "Remind me", presentation: "modal" }} />
                   <Stack.Screen name="capture/[status]" options={{ title: "Which title is this?" }} />
                 </Stack>

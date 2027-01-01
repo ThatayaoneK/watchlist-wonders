@@ -46,6 +46,10 @@ export const disconnectSocialAccount = (platform: SocialPlatform): Promise<{ ok:
 /** Deletes the library, the files and the sign-in. It cannot be undone. */
 export const deleteAccount = (): Promise<{ ok: true }> => call("deleteAccount", { confirm: "DELETE" }, 120_000);
 
+export const getProfilePicture = async (): Promise<string | null> => (await call<object, { image: string | null }>("profilePicture", {}, 20_000)).image;
+/** Null removes it. */
+export const setProfilePicture = async (image: string | null): Promise<string | null> => (await call<object, { image: string | null }>("profilePicture", { image }, 30_000)).image;
+
 /** Only messages our own server wrote for people are shown; the rest are not helpful. */
 export function errorText(error: unknown, fallback = "That didn't work. Please try again."): string {
   const { code = "", message = "" } = (error ?? {}) as { code?: string; message?: string };
