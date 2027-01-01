@@ -49,6 +49,7 @@ export default defineConfig(({ mode }) => ({
         },
       },
       workbox: {
+        importScripts: ["reminder-clicks.js"],
         cleanupOutdatedCaches: true,
         globPatterns: ["**/*.{js,css,html,ico,png,svg,woff2}"],
         runtimeCaching: [

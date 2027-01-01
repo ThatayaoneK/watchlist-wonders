@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { format, addDays, nextSaturday, nextMonday } from "date-fns";
+import { reminderFor, reminderLabel, reminderPresets, remindAt } from "@watchmarks/shared/reminders";
 import { Clock, Loader2, Calendar, CalendarPlus } from "lucide-react";
 import {
   Sheet,
@@ -17,46 +17,15 @@ import { getSafeErrorMessage } from "@/lib/errorMessage";
 import { cn } from "@/lib/utils";
 import { scheduleService } from "@/services/schedules";
 import { bookmarkService } from "@/services/bookmarks";
+import { askForAlerts } from "@/services/reminderAlerts";
+import { ACTIVE_REMINDERS_KEY } from "@/hooks/useReminders";
 import { reportError } from "@/services/errorMonitoring";
 import { toast } from "sonner";
 import { downloadICS } from "@/utils/createICS";
 import type { Bookmark, Schedule } from "@/types/database";
 
-// Quick-pick time slots
-function getTonightDate(): Date | null {
-  const d = new Date();
-  // After 6pm tonight is no longer available (would duplicate Tomorrow)
-  if (d.getHours() >= 18) return null;
-  d.setHours(20, 0, 0, 0);
-  return d;
-}
-
-function getTomorrowDate() {
-  const d = addDays(new Date(), 1);
-  d.setHours(20, 0, 0, 0);
-  return d;
-}
-
-function getWeekendDate() {
-  const d = nextSaturday(new Date());
-  d.setHours(14, 0, 0, 0);
-  return d;
-}
-
-function getNextWeekDate() {
-  const d = nextMonday(new Date());
-  d.setHours(20, 0, 0, 0);
-  return d;
-}
-
-const QUICK_OPTIONS: { label: string; getDate: () => Date | null }[] = [
-  { label: "Tonight",      getDate: getTonightDate },
-  { label: "Tomorrow",     getDate: getTomorrowDate },
-  { label: "This Weekend", getDate: getWeekendDate },
-  { label: "Next Week",    getDate: getNextWeekDate },
-];
-
 const REMINDER_OPTIONS = [
+  { value: "0",   label: "At that time" },
   { value: "15",  label: "15 min before" },
   { value: "30",  label: "30 min before" },
   { value: "60",  label: "1 hour before" },
@@ -85,20 +54,19 @@ export function QuickScheduleSheet({
   const [selectedQuick, setSelectedQuick] = useState<string | null>(null);
   const [customDate, setCustomDate] = useState("");
   const [customTime, setCustomTime] = useState("20:00");
-  const [reminderOffset, setReminderOffset] = useState("60");
+  const [reminderOffset, setReminderOffset] = useState("0");
   const [showCustom, setShowCustom] = useState(false);
   const [createdSchedule, setCreatedSchedule] = useState<Schedule | null>(null);
 
   const mutation = useMutation({
     mutationFn: async (scheduledFor: Date) => {
       if (!bookmark) throw new Error("No bookmark selected");
-      const created = await scheduleService.createSchedule({
-        bookmark_id: bookmark.id,
-        scheduled_for: scheduledFor.toISOString(),
-        reminder_offset_minutes: parseInt(reminderOffset, 10),
-        recurrence_type: "none",
-      });
-      if (bookmark.status !== "done") {
+      // Asked here, because browsers only show their question after a click.
+      void askForAlerts().catch(() => undefined);
+      // "1 hour before" something that starts in half an hour would go off in the past.
+      const offset = parseInt(reminderOffset, 10);
+      const created = await scheduleService.setReminder(bookmark.id, scheduledFor, scheduledFor.getTime() - offset * 60_000 > Date.now() ? offset : 0);
+      if (bookmark.status !== "done" && bookmark.status !== "watching") {
         const previousStatus = bookmark.status;
         queryClient.setQueryData<Bookmark[]>(["bookmarks"], (current = []) =>
           current.map((item) =>
@@ -106,7 +74,7 @@ export function QuickScheduleSheet({
           ),
         );
 
-        bookmarkService.updateStatus(bookmark.id, "scheduled").catch((error) => {
+        bookmarkService.updateStatus(bookmark.id, "scheduled", created.scheduled_for).catch((error) => {
           reportError(error, {
             scope: "QuickScheduleSheet",
             action: "bookmarkService.updateStatus",
@@ -127,19 +95,18 @@ export function QuickScheduleSheet({
       queryClient.invalidateQueries({ queryKey: ["schedules"] });
       queryClient.invalidateQueries({ queryKey: ["bookmarks"] });
       onScheduled?.();
-      toast.success("Scheduled! You'll get a reminder before it starts.");
+      queryClient.invalidateQueries({ queryKey: ["bookmark"] });
+      toast.success(`Reminder set for ${reminderLabel(remindAt(created), new Date())}.`);
       // Reset quick-pick state but keep sheet open to show Add to Calendar
       setSelectedQuick(null);
       setShowCustom(false);
     },
     onError: (err: unknown) => {
-      toast.error(getSafeErrorMessage(err, "Could not create schedule."));
+      toast.error(getSafeErrorMessage(err, "The reminder could not be saved. Please try again."));
     },
   });
 
-  const handleQuickPick = (label: string, getDate: () => Date | null) => {
-    const date = getDate();
-    if (!date) return;
+  const handleQuickPick = (label: string, date: Date) => {
     setSelectedQuick(label);
     setShowCustom(false);
     mutation.mutate(date);
@@ -159,6 +126,8 @@ export function QuickScheduleSheet({
     mutation.mutate(d);
   };
 
+  // Read from the cache, because every card in the library has this sheet.
+  const existing = open && bookmark ? reminderFor(queryClient.getQueryData<Schedule[]>(ACTIVE_REMINDERS_KEY) ?? [], bookmark.id) : null;
   const todayStr = getLocalDateInputValue();
 
   const handleOpenChange = (isOpen: boolean) => {
@@ -172,51 +141,38 @@ export function QuickScheduleSheet({
 
   return (
     <Sheet open={open} onOpenChange={handleOpenChange}>
-      <SheetContent side="bottom" className="rounded-t-2xl max-h-[90vh] pb-safe">
+      <SheetContent side="bottom" className="rounded-t-2xl max-h-[90vh] overflow-y-auto pb-safe">
         <SheetHeader className="mb-6">
           <SheetTitle className="text-left">
             When do you want to watch{bookmark ? ` "${bookmark.title}"` : " this"}?
           </SheetTitle>
           <SheetDescription className="text-left">
-            Pick a quick time slot or choose a custom date.
+            {existing && !createdSchedule
+              ? `Now set for ${reminderLabel(remindAt(existing), new Date())}. Choosing another time replaces it.`
+              : "We'll remind you then: on your phone if you have the app, and in this browser while Watchmarks is open."}
           </SheetDescription>
         </SheetHeader>
 
         {/* Quick options */}
         <div className="grid grid-cols-2 gap-3 mb-6">
-          {QUICK_OPTIONS.map(({ label, getDate }) => {
-            const date = getDate();
-            const isUnavailable = !date;
+          {reminderPresets(new Date()).map(({ label, at }) => {
             const isPending = mutation.isPending && selectedQuick === label;
             return (
               <button
                 key={label}
                 type="button"
-                disabled={mutation.isPending || isUnavailable}
-                onClick={() => date && handleQuickPick(label, getDate)}
-                title={isUnavailable && label === "Tonight" ? "Tonight is only available before 6 PM" : undefined}
+                disabled={mutation.isPending}
+                onClick={() => handleQuickPick(label, at)}
                 className={cn(
                   "flex flex-col items-start gap-1 p-4 rounded-xl border text-left transition-all",
-                  isUnavailable
-                    ? "border-border bg-muted/40 opacity-50 cursor-not-allowed"
-                    : selectedQuick === label && mutation.isPending
-                    ? "border-primary bg-primary/10"
-                    : "border-border bg-wm-surface hover:border-primary/50 hover:bg-wm-surface-hover"
+                  isPending ? "border-primary bg-primary/10" : "border-border bg-wm-surface hover:border-primary/50 hover:bg-wm-surface-hover"
                 )}
-                aria-disabled={isUnavailable}
               >
                 <span className="text-sm font-semibold text-foreground">{label}</span>
                 <span className="text-xs text-muted-foreground">
-                  {isUnavailable && label === "Tonight" ? (
-                    "Available before 6 PM"
-                  ) : isPending ? (
-                    <span className="flex items-center gap-1">
-                      <Loader2 className="w-3 h-3 animate-spin" />
-                      Scheduling…
-                    </span>
-                  ) : date ? (
-                    format(date, "EEE, MMM d 'at' h:mm a")
-                  ) : null}
+                  {isPending ? (
+                    <span className="flex items-center gap-1"><Loader2 className="w-3 h-3 animate-spin" />Saving…</span>
+                  ) : reminderLabel(at, new Date())}
                 </span>
               </button>
             );
@@ -283,10 +239,16 @@ export function QuickScheduleSheet({
               className="w-full"
             >
               {mutation.isPending && !selectedQuick ? (
-                <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Scheduling…</>
-              ) : "Schedule"}
+                <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Saving…</>
+              ) : "Set reminder"}
             </Button>
           </div>
+        )}
+
+        {!createdSchedule && (
+          <Button variant="ghost" className="w-full mt-2 text-muted-foreground" onClick={() => handleOpenChange(false)}>
+            {existing ? "Keep it" : "Not now"}
+          </Button>
         )}
 
         {/* Add to Calendar — shown after scheduling */}

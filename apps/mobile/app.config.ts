@@ -25,6 +25,8 @@ const config: ExpoConfig = {
     versionCode: Number(process.env.ANDROID_VERSION_CODE) || 1,
     // Received by modules/share-inbox, which stores each share before the app reads it.
     intentFilters: [{ action: "SEND", data: [{ mimeType: "text/plain" }, { mimeType: "image/*" }], category: ["DEFAULT"] }],
+    // A watch reminder should go off at the minute the person chose. Google Play asks why an app uses this.
+    permissions: ["android.permission.SCHEDULE_EXACT_ALARM", "android.permission.USE_EXACT_ALARM"],
     // The project template asks for these, but nothing in the app uses them.
     blockedPermissions: ["READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE", "SYSTEM_ALERT_WINDOW"].map((name) => `android.permission.${name}`),
     // Only needed for push notifications. Everything else works without it.

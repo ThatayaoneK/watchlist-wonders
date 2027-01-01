@@ -3,6 +3,7 @@ import { Alert, FlatList, Pressable, StyleSheet, Text, View } from "react-native
 import Feather from "@expo/vector-icons/Feather";
 import { useRouter } from "expo-router";
 import type { Bookmark, BookmarkCollection } from "@watchmarks/shared/database";
+import { Bell } from "../../components/Bell";
 import { Cover } from "../../components/Cover";
 import { useDock } from "../../components/Dock";
 import { useLibrary } from "../../components/LibraryProvider";
@@ -32,7 +33,7 @@ export default function CollectionsScreen() {
   return (
     <View style={{ flex: 1 }}>
       <Glow />
-      <ScreenHeader title="Collections" detail="Group what you save, such as films for the weekend." />
+      <ScreenHeader title="Collections" detail="Group what you save, such as films for the weekend."><Bell /></ScreenHeader>
       <FlatList
         data={collections}
         keyExtractor={(item) => item.id}

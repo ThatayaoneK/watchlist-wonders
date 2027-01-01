@@ -21,6 +21,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
+import { QuickScheduleSheet } from "@/components/schedules/QuickScheduleSheet";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link as LinkIcon, Loader2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -124,6 +125,11 @@ export function QuickAddBar({
   const [pendingProvider, setPendingProvider] = useState("");
   const [pendingBookmarkId, setPendingBookmarkId] = useState<string | null>(null);
   const [pendingCaptureId, setPendingCaptureId] = useState<string | null>(null);
+  const [remindAbout, setRemindAbout] = useState<Bookmark | null>(null);
+  /** Asks when to watch what was just saved. Not being able to ask must not look like a failed save. */
+  const offerReminder = async (bookmarkId: string) => {
+    await bookmarkService.getBookmark(bookmarkId).then(setRemindAbout, () => undefined);
+  };
   const [captureState, setCaptureState] = useState<CaptureState>("idle");
 
   const url = value ?? internalUrl;
@@ -146,6 +152,7 @@ export function QuickAddBar({
       setUrl("");
       setSmartFill(EMPTY_SMART_FILL);
       toast.success(`"${bookmark.title}" saved to your watchlist!`);
+      setRemindAbout(bookmark);
     },
     onError: (err: unknown) => {
       toast.error(getSafeErrorMessage(err, "Could not save bookmark."));
@@ -299,6 +306,7 @@ export function QuickAddBar({
           : result.status === "unresolved"
             ? "Saved for later review."
             : "Saved to your watchlist.");
+        if (result.status !== "duplicate" && "bookmarkId" in result && result.bookmarkId) void offerReminder(result.bookmarkId);
       }
     } catch (err) {
       setCaptureState("metadata_unavailable");
@@ -439,6 +447,8 @@ export function QuickAddBar({
         </p>
       </div>
 
+      <QuickScheduleSheet bookmark={remindAbout} open={remindAbout !== null} onOpenChange={(open) => { if (!open) setRemindAbout(null); }} />
+
       <TmdbCandidatePicker
         open={pickerOpen}
         onOpenChange={setPickerOpen}
@@ -457,6 +467,7 @@ export function QuickAddBar({
             const confirmed = await confirmCaptureCandidate({ captureId: pendingCaptureId, candidate });
             queryClient.invalidateQueries({ queryKey: queryKeys.bookmarks.all });
             toast.success(confirmed.status === "duplicate" ? `"${candidate.title}" is already in your library.` : `Matched to "${candidate.title}".`);
+            if (confirmed.status === "saved") void offerReminder(confirmed.bookmarkId);
           } catch (err) {
             toast.error(getSafeErrorMessage(err, "Could not apply this match."));
           } finally {

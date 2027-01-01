@@ -6,6 +6,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Bookmark } from "@watchmarks/shared/database";
 import { browseLibrary, canLookUp, isUnresolvedBookmark, LIBRARY_SORTS, lookUpAll, lookupSummary, type LibraryFilters, type LibrarySort } from "@watchmarks/shared/library";
+import { Bell } from "../../components/Bell";
 import { Cover, ProviderBadge } from "../../components/Cover";
 import { useDock } from "../../components/Dock";
 import { useLibrary } from "../../components/LibraryProvider";
@@ -23,7 +24,7 @@ export default function LibraryScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const params = useLocalSearchParams<{ collection?: string }>();
+  const params = useLocalSearchParams<{ collection?: string; attention?: string }>();
   const { items, collections, failed, retry } = useLibrary();
   const [search, setSearch] = useState("");
   // Keeps the result on screen after the last item was filled in.
@@ -33,6 +34,8 @@ export default function LibraryScreen() {
   const [sort, setSort] = useState<LibrarySort>("newest");
   // Opening a collection shows all of it, not what an earlier search left.
   useEffect(() => { if (params.collection) { setSearch(""); setFilters({}); } }, [params.collection]);
+  // The notifications screen asks for what still needs a title. Once, so that the filter can be taken off again.
+  useEffect(() => { if (params.attention) { setSearch(""); setFilters({ attention: "yes" }); router.setParams({ attention: undefined, collection: undefined }); } }, [params.attention, router]);
   const bookmarks = useMemo(() => (items ?? []).map((item) => item.bookmark), [items]);
   const active = useMemo(() => ({ ...filters, collection: params.collection }), [filters, params.collection]);
   const shown = useMemo(() => browseLibrary(bookmarks, search, active, sort), [bookmarks, search, active, sort]);
@@ -56,6 +59,7 @@ export default function LibraryScreen() {
       <View style={[styles.bar, { paddingTop: insets.top + space.md }]}>
         <View style={styles.brand}>
           <Text style={styles.mark}>W</Text><Text accessibilityRole="header" style={styles.name}>Watchmarks</Text>
+          <Bell />
         </View>
         <View style={styles.search}>
           <View style={{ flex: 1 }}>
@@ -221,7 +225,7 @@ const styles = StyleSheet.create({
   bar: { paddingHorizontal: space.lg, paddingBottom: space.md, gap: space.md },
   brand: { flexDirection: "row", alignItems: "center", gap: space.sm },
   mark: { color: color.gold, fontSize: 30, lineHeight: 34, fontFamily: font.black },
-  name: { color: color.text, fontSize: 20, lineHeight: 26, fontFamily: font.bold, letterSpacing: -0.3 },
+  name: { flex: 1, color: color.text, fontSize: 20, lineHeight: 26, fontFamily: font.bold, letterSpacing: -0.3 },
   search: { flexDirection: "row", gap: space.sm },
   count: { position: "absolute", top: -5, right: -5, minWidth: 20, height: 20, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: color.primary },
   countText: { color: "#fff", fontSize: 11, fontFamily: font.bold },

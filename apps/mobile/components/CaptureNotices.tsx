@@ -1,10 +1,11 @@
 import { useEffect } from "react";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CAPTURE_STATUS_LABELS } from "@watchmarks/shared/capture";
 import { useCaptures, type TrackedCapture } from "./CaptureProvider";
 import { useLibrary } from "./LibraryProvider";
+import { useReminders } from "./ReminderProvider";
 import { Button, text } from "./ui";
 import { color, space } from "../lib/theme";
 
@@ -23,7 +24,7 @@ export function CaptureNotices({ floating = false }: { floating?: boolean }) {
   return (
     <View style={floating ? styles.floating : [styles.dock, { paddingBottom: insets.bottom + space.sm }]} accessibilityLiveRegion="polite">
       {recent.slice(0, 3).map((item) => (
-        <Capture key={item.id} item={item} onDismiss={() => dismiss(item.id)} onOpen={() => {
+        <Capture key={item.id} item={item} onDismiss={() => dismiss(item.id)} onRemind={() => { dismiss(item.id); router.push(`/remind/${item.bookmarkId}`); }} onOpen={() => {
           dismiss(item.id);
           if (item.status === "failed") router.push("/captures");
           else if (item.status === "needs_selection" || item.status === "unresolved") router.push(`/capture/${item.status}?bookmarkId=${item.bookmarkId}`);
@@ -50,8 +51,9 @@ export function CaptureNotices({ floating = false }: { floating?: boolean }) {
   );
 }
 
-function Capture({ item, onOpen, onDismiss }: { item: TrackedCapture; onOpen: () => void; onDismiss: () => void }) {
+function Capture({ item, onOpen, onRemind, onDismiss }: { item: TrackedCapture; onOpen: () => void; onRemind: () => void; onDismiss: () => void }) {
   const { items } = useLibrary();
+  const { forBookmark } = useReminders();
   const settled = item.status === "saved" || item.status === "duplicate";
   useEffect(() => {
     if (!settled) return;
@@ -61,17 +63,19 @@ function Capture({ item, onOpen, onDismiss }: { item: TrackedCapture; onOpen: ()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settled]);
   const title = items?.find((entry) => entry.bookmark.id === item.bookmarkId)?.bookmark.title ?? item.label;
+  const offerReminder = item.status === "saved" && item.bookmarkId !== null && !forBookmark(item.bookmarkId);
   return (
     <View style={styles.card}>
       {item.status === "processing" && <ActivityIndicator color={color.primary} />}
-      <View style={styles.words}>
+      <Pressable accessibilityRole="button" disabled={item.status === "processing"} onPress={onOpen} style={styles.words}>
         <Text style={text.item} numberOfLines={1}>{title}</Text>
         <Text style={item.status === "failed" ? text.error : settled ? text.success : text.muted}>
           {item.status === "processing" ? "Looking up the title. You can leave this screen." : CAPTURE_STATUS_LABELS[item.status]}
         </Text>
-      </View>
+      </Pressable>
       {item.status === "processing"
         ? <Button kind="quiet" label="Hide" onPress={onDismiss} />
+        : offerReminder ? <Button kind="quiet" icon="bell" label="Remind me" onPress={onRemind} />
         : <Button kind="quiet" label={item.status === "needs_selection" ? "Choose" : item.status === "unresolved" ? "Find title" : item.status === "failed" ? "Details" : "Open"} onPress={onOpen} />}
     </View>
   );

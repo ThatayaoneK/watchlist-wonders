@@ -1,6 +1,7 @@
-import { FEATURES } from "@/config/features";
 import { useMemo } from "react";
 import { Link } from "react-router-dom";
+import { ReminderList } from "@/components/schedules/ReminderList";
+import { useReminders } from "@/hooks/useReminders";
 import { Bell, Check, CheckCheck, Trash2, Clock, CalendarPlus } from "lucide-react";
 import { isToday, isYesterday, isThisWeek } from "date-fns";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
@@ -72,7 +73,8 @@ const Notifications = () => {
     },
   });
 
-  const unreadCount = notifications.filter((n) => !n.read_at).length;
+  const { due, upcoming, unresolved } = useReminders();
+  const unreadCount = due.length + notifications.filter((n) => !n.read_at).length;
 
   // Group notifications by day
   const grouped = useMemo(() => {
@@ -122,7 +124,7 @@ const Notifications = () => {
             <h1 className="text-3xl font-bold">Notifications</h1>
             <p className="text-muted-foreground mt-1 text-sm">
               {unreadCount > 0 ? (
-                <span>{unreadCount} unread</span>
+                <span>{unreadCount} waiting for you</span>
               ) : (
                 <span className="flex items-center gap-1.5 text-chart-3">
                   <Check className="w-4 h-4" />
@@ -131,7 +133,7 @@ const Notifications = () => {
               )}
             </p>
           </div>
-          {unreadCount > 0 && (
+          {unreadCount > due.length && (
             <Button
               variant="outline"
               size="sm"
@@ -145,20 +147,22 @@ const Notifications = () => {
           )}
         </div>
 
+        <ReminderList />
+
         {/* Empty state */}
-        {notifications.length === 0 && (
+        {notifications.length + due.length + upcoming.length + unresolved === 0 && (
           <div className="flex flex-col items-center text-center py-20">
             <div className="w-16 h-16 bg-wm-surface rounded-2xl flex items-center justify-center mb-5">
               <Bell className="w-8 h-8 text-muted-foreground/50" />
             </div>
             <h2 className="text-xl font-semibold mb-2">You're all caught up!</h2>
             <p className="text-muted-foreground max-w-xs leading-relaxed mb-6">
-              Notifications will appear here when you have scheduled content or reminders.
+              Open anything you saved and tap the bell to choose when you want to watch it. Your reminders show up here.
             </p>
             <Link to="/dashboard">
               <Button variant="outline" className="gap-2">
                 <CalendarPlus className="w-4 h-4" />
-                {FEATURES.scheduling ? "Schedule something to watch" : "Go to your library"}
+                Go to your library
               </Button>
             </Link>
           </div>

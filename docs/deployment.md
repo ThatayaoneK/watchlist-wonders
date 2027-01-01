@@ -49,4 +49,4 @@ Google runs no functions for a project without a billing account. Until there is
 3. Put the printed address in `BACKEND_URL` in `packages/shared/src/functions.ts` and under `connect-src` in `firebase.json`.
 4. Label the pull request `deploy-website`, and build a new app.
 
-Saving through the Instagram and TikTok accounts works there too, see [social-accounts.md](social-accounts.md). Public sharing, the daily digest, reminders, clean-up after deleting and the admin pages need Firebase functions and do not run there. To move back, deploy as described above, empty `BACKEND_URL`, and deploy the website and app again.
+Saving through the Instagram and TikTok accounts works there too, see [social-accounts.md](social-accounts.md). Public sharing, the daily digest, reminders by email or web push, clean-up after deleting and the admin pages need Firebase functions and do not run there. To move back, deploy as described above, empty `BACKEND_URL`, and deploy the website and app again.

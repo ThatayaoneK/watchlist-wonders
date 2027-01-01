@@ -107,6 +107,8 @@ export interface Bookmark {
   canonical_url: string | null;
   platform_label: string | null;
   status: "backlog" | "scheduled" | "watching" | "done" | "dropped";
+  /** Only for saving: when the person wants to watch it. Goes with the status "scheduled". */
+  scheduled_at?: string;
   runtime_minutes: number | null;
   release_year: number | null;
   poster_url: string | null;

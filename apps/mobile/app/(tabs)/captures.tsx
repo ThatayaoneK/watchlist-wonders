@@ -4,6 +4,7 @@ import Feather from "@expo/vector-icons/Feather";
 import { useRouter } from "expo-router";
 import { CAPTURE_STATUS_LABELS, CAPTURE_SURFACE_LABELS, type CaptureRecord } from "@watchmarks/shared/capture";
 import { detectSourcePlatform } from "@watchmarks/shared/urls";
+import { Bell } from "../../components/Bell";
 import { useCaptures } from "../../components/CaptureProvider";
 import { Cover } from "../../components/Cover";
 import { useDock } from "../../components/Dock";
@@ -63,7 +64,7 @@ export default function CapturesScreen() {
   return (
     <View style={{ flex: 1 }}>
       <Glow />
-      <ScreenHeader title="Save history" detail="Everything you shared or added, and what happened to it." />
+      <ScreenHeader title="Save history" detail="Everything you shared or added, and what happened to it."><Bell /></ScreenHeader>
       {failed ? <Message icon="wifi-off" title="Couldn't load your save history" action={{ label: "Try again", onPress: () => setRun(run + 1) }} />
         : !records ? <Message busy title="Loading" />
         : <FlatList data={records} keyExtractor={(item) => item.id} contentContainerStyle={[styles.content, { paddingBottom: dock + space.md }]} renderItem={row} ListEmptyComponent={<Message icon="clock" title="Nothing saved yet" detail="Everything you share to Watchmarks is listed here." />} />}

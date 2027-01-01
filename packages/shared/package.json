@@ -85,6 +85,11 @@
       "types": "./dist/types/bookmarkPatch.d.ts",
       "import": "./dist/esm/bookmarkPatch.js",
       "require": "./dist/cjs/bookmarkPatch.js"
+    },
+    "./reminders": {
+      "types": "./dist/types/reminders.d.ts",
+      "import": "./dist/esm/reminders.js",
+      "require": "./dist/cjs/reminders.js"
     }
   },
   "dependencies": {

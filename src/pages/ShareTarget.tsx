@@ -117,7 +117,7 @@ const ShareTarget = () => {
     if (!captureResult.bookmarkId) return;
 
     const timeout = window.setTimeout(() => {
-      navigate(`/b/${captureResult.bookmarkId}`, { replace: true });
+      navigate(`/b/${captureResult.bookmarkId}`, { replace: true, state: { offerReminder: captureResult.status === "saved" } });
     }, 1400);
     return () => window.clearTimeout(timeout);
   }, [captureResult, navigate]);
@@ -199,7 +199,7 @@ const ShareTarget = () => {
       toast(confirmed.status === "duplicate"
         ? { title: "Already saved", description: `"${candidate.title}" is already in your library.` }
         : { title: "Matched", description: `Saved as "${candidate.title}".` });
-      navigate(`/b/${confirmed.bookmarkId}`, { replace: true });
+      navigate(`/b/${confirmed.bookmarkId}`, { replace: true, state: { offerReminder: confirmed.status === "saved" } });
     } catch {
       setCaptureError("Could not apply this match.");
       setViewState("error");

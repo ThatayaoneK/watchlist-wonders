@@ -41,8 +41,8 @@ export async function updateBookmark({ bookmark, stored }: StoredBookmark, updat
   const patch = buildBookmarkPatch(stored, updates) as UpdateData<DocumentData>;
   await updateDoc(doc(mine("bookmarks"), bookmark.id), patch);
 }
-export const updateStatus = (item: StoredBookmark, status: Bookmark["status"]): Promise<void> =>
-  updateBookmark(item, buildLifecycleUpdate(item.bookmark, status, new Date()));
+export const updateStatus = (item: StoredBookmark, status: Bookmark["status"], scheduledAt?: Date): Promise<void> =>
+  updateBookmark(item, { ...buildLifecycleUpdate(item.bookmark, status, new Date()), ...(scheduledAt ? { scheduled_at: scheduledAt.toISOString() } : {}) });
 export const deleteBookmark = (id: string): Promise<void> => deleteDoc(doc(mine("bookmarks"), id));
 
 function freeName(raw: string, existing: BookmarkCollection[], exceptId?: string): string {

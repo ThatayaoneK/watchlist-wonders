@@ -15,8 +15,10 @@ import { AuthGate } from "../components/AuthGate";
 import { CaptureNotices } from "../components/CaptureNotices";
 import { CaptureProvider } from "../components/CaptureProvider";
 import { LibraryProvider } from "../components/LibraryProvider";
+import { ReminderProvider } from "../components/ReminderProvider";
 import { Message } from "../components/ui";
 import { auth } from "../lib/firebase";
+import { matchAlarms } from "../lib/reminders";
 import { color, font } from "../lib/theme";
 
 /** Without this, an error while drawing any screen closes the whole app. */
@@ -31,7 +33,11 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
 
 export default function RootLayout() {
   const [user, setUser] = useState<User | null | undefined>(undefined);
-  useEffect(() => onAuthStateChanged(auth, setUser), []);
+  useEffect(() => onAuthStateChanged(auth, (next) => {
+    setUser(next);
+    // The next person on this phone must not get the previous one's reminders.
+    if (!next) void matchAlarms([], []);
+  }), []);
   const [fontsReady, fontsFailed] = useFonts({ Archivo_400Regular, Archivo_500Medium, Archivo_700Bold, Archivo_800ExtraBold, ...Feather.font });
   // The tab bar shows the notices itself, so that they sit above it.
   const inTabs = (useSegments() as string[])[0] === "(tabs)";
@@ -42,6 +48,7 @@ export default function RootLayout() {
         <StatusBar style="light" />
         {user === undefined || !(fontsReady || fontsFailed) ? null : user ? (
           <LibraryProvider key={user.uid}>
+            <ReminderProvider uid={user.uid}>
             <CaptureProvider uid={user.uid}>
               <View style={{ flex: 1 }}>
                 <Stack screenOptions={{
@@ -51,11 +58,14 @@ export default function RootLayout() {
                   <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
                   <Stack.Screen name="add" options={{ title: "Add to Watchmarks", presentation: "modal" }} />
                   <Stack.Screen name="bookmark/[id]" options={{ title: "", headerTransparent: true, headerStyle: { backgroundColor: "transparent" } }} />
+                  <Stack.Screen name="notifications" options={{ title: "Notifications" }} />
+                  <Stack.Screen name="remind/[id]" options={{ title: "Remind me", presentation: "modal" }} />
                   <Stack.Screen name="capture/[status]" options={{ title: "Which title is this?" }} />
                 </Stack>
               </View>
               {!inTabs && <CaptureNotices />}
             </CaptureProvider>
+            </ReminderProvider>
           </LibraryProvider>
         ) : <AuthGate />}
       </SafeAreaProvider>
