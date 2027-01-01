@@ -6,12 +6,12 @@ import { CAPTURE_STATUS_LABELS } from "@watchmarks/shared/capture";
 import { useCaptures, type TrackedCapture } from "./CaptureProvider";
 import { useLibrary } from "./LibraryProvider";
 import { Button, text } from "./ui";
-import { color, radius, space } from "../lib/theme";
+import { color, space } from "../lib/theme";
 
 const QUIET_AFTER_MS = 8_000;
 
 /** Says what happened to the latest shares, on whichever screen the person is. */
-export function CaptureNotices({ atBottom = false }: { atBottom?: boolean }) {
+export function CaptureNotices({ floating = false }: { floating?: boolean }) {
   const { waiting, recent, retryNow, dismiss } = useCaptures();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -21,7 +21,7 @@ export function CaptureNotices({ atBottom = false }: { atBottom?: boolean }) {
   if (!waiting.length && !recent.length) return null;
 
   return (
-    <View style={[styles.dock, { paddingBottom: (atBottom ? insets.bottom : 0) + space.sm }]} accessibilityLiveRegion="polite">
+    <View style={floating ? styles.floating : [styles.dock, { paddingBottom: insets.bottom + space.sm }]} accessibilityLiveRegion="polite">
       {recent.slice(0, 3).map((item) => (
         <Capture key={item.id} item={item} onDismiss={() => dismiss(item.id)} onOpen={() => {
           dismiss(item.id);
@@ -79,6 +79,7 @@ function Capture({ item, onOpen, onDismiss }: { item: TrackedCapture; onOpen: ()
 
 const styles = StyleSheet.create({
   dock: { padding: space.sm, gap: space.sm, backgroundColor: color.background, borderTopWidth: 1, borderTopColor: color.hairline },
-  card: { flexDirection: "row", alignItems: "center", gap: space.md, paddingLeft: space.md, minHeight: 60, borderRadius: radius, backgroundColor: color.raised },
+  floating: { alignSelf: "center", width: "92%", maxWidth: 460, gap: space.sm, paddingBottom: space.sm },
+  card: { flexDirection: "row", alignItems: "center", gap: space.md, paddingLeft: space.md, minHeight: 60, borderRadius: 16, backgroundColor: color.raised, borderWidth: 1, borderColor: color.hairline },
   words: { flex: 1, gap: 2, paddingVertical: space.sm },
 });

@@ -6,6 +6,7 @@ import { CAPTURE_STATUS_LABELS, CAPTURE_SURFACE_LABELS, type CaptureRecord } fro
 import { detectSourcePlatform } from "@watchmarks/shared/urls";
 import { useCaptures } from "../../components/CaptureProvider";
 import { Cover } from "../../components/Cover";
+import { useDock } from "../../components/Dock";
 import { useLibrary } from "../../components/LibraryProvider";
 import { Button, Glow, Message, ScreenHeader, text, type IconName } from "../../components/ui";
 import { shortTitle } from "../../lib/cover";
@@ -27,6 +28,7 @@ function dayLabel(date: Date | null): string {
 }
 
 export default function CapturesScreen() {
+  const dock = useDock();
   const router = useRouter();
   const { resend } = useCaptures();
   const { items } = useLibrary();
@@ -64,13 +66,13 @@ export default function CapturesScreen() {
       <ScreenHeader title="Save history" detail="Everything you shared or added, and what happened to it." />
       {failed ? <Message icon="wifi-off" title="Couldn't load your save history" action={{ label: "Try again", onPress: () => setRun(run + 1) }} />
         : !records ? <Message busy title="Loading" />
-        : <FlatList data={records} keyExtractor={(item) => item.id} contentContainerStyle={styles.content} renderItem={row} ListEmptyComponent={<Message icon="clock" title="Nothing saved yet" detail="Everything you share to Watchmarks is listed here." />} />}
+        : <FlatList data={records} keyExtractor={(item) => item.id} contentContainerStyle={[styles.content, { paddingBottom: dock + space.md }]} renderItem={row} ListEmptyComponent={<Message icon="clock" title="Nothing saved yet" detail="Everything you share to Watchmarks is listed here." />} />}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  content: { paddingHorizontal: space.lg, paddingBottom: space.xl, gap: space.md, flexGrow: 1 },
+  content: { paddingHorizontal: space.lg, gap: space.md, flexGrow: 1 },
   card: { gap: space.md, padding: space.md, borderRadius: 12, backgroundColor: color.card, borderWidth: 1, borderColor: color.hairline },
   row: { flexDirection: "row", alignItems: "center", gap: space.md },
   status: { flexDirection: "row", alignItems: "center", gap: 6 },
