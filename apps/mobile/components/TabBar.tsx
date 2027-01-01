@@ -7,6 +7,7 @@ import type { ComponentProps } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { color, font, space } from "../lib/theme";
 import { CaptureNotices } from "./CaptureNotices";
+import { SelectionBar, useSelection } from "./Selection";
 import type { IconName } from "./ui";
 
 type Props = Parameters<NonNullable<ComponentProps<typeof Tabs>["tabBar"]>>[0];
@@ -23,6 +24,7 @@ const INSIDE = 6;
 export function TabBar({ state, navigation, onHeight }: Props & { onHeight: (height: number) => void }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const selecting = useSelection().ids !== null;
   const [typing, setTyping] = useState(false);
   useEffect(() => {
     const listeners = [Keyboard.addListener("keyboardDidShow", () => setTyping(true)), Keyboard.addListener("keyboardDidHide", () => setTyping(false))];
@@ -68,7 +70,7 @@ export function TabBar({ state, navigation, onHeight }: Props & { onHeight: (hei
     <View pointerEvents="box-none" style={styles.dock} onLayout={(event) => onHeight(event.nativeEvent.layout.height)}>
       <LinearGradient pointerEvents="none" colors={["rgba(20,20,20,0)", "rgba(20,20,20,0.85)", color.background]} locations={[0, 0.6, 1]} style={StyleSheet.absoluteFill} />
       <CaptureNotices floating />
-      {!typing && (
+      {selecting ? <SelectionBar style={{ marginBottom: insets.bottom + space.md }} /> : !typing && (
         <View accessibilityRole="tablist" style={[styles.bar, { marginBottom: insets.bottom + space.md }]} onLayout={(event) => setSlot((event.nativeEvent.layout.width - 2 - INSIDE * 2) / SLOTS)}>
           {slot > 0 && <Animated.View pointerEvents="none" style={[styles.highlight, { width: slot, transform: [{ translateX: slide }] }]} />}
           {tabs}

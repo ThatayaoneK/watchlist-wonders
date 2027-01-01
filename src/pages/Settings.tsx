@@ -17,6 +17,7 @@ import { bookmarkService } from "@/services/bookmarks";
 import { authService } from "@/services/auth";
 import { socialService } from "@/services/social";
 import { fcmService } from "@/services/fcm";
+import { DeleteAccount } from "@/features/settings/components/DeleteAccount";
 import { ConnectionsCard } from "@/features/settings/components/ConnectionsCard";
 import { DigestCard } from "@/features/settings/components/DigestCard";
 import type { Bookmark } from "@/types/database";
@@ -593,6 +594,7 @@ const Settings = () => {
                   ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Signing out…</>
                   : <><LogOut className="w-4 h-4 mr-2" />Sign out of this device</>}
               </Button>
+              <DeleteAccount />
             </div>
           </div>
         </div>

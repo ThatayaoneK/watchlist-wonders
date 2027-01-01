@@ -7,7 +7,7 @@ import type { Bookmark } from "@watchmarks/shared/database";
 import {
   COUNTRIES, countryName, guessCountry, titleRef, watchOptions, webSearchUrl, type SimilarTitle, type TitleDetailsResponse, type TitleRef, type WatchProvidersResponse,
 } from "@watchmarks/shared/watch";
-import { errorText, getSimilarTitles, getTitleDetails, getWatchProviders } from "../lib/functions";
+import { errorText, getSimilarTitles, getTitleDetails, getTrailer, getWatchProviders } from "../lib/functions";
 import { color, font, space } from "../lib/theme";
 import { useStored } from "../lib/useStored";
 import { useCaptures } from "./CaptureProvider";
@@ -17,7 +17,7 @@ import { Button, Card, IconButton, Section, text } from "./ui";
 
 type Loaded<T> = { data?: T; failed?: boolean };
 /** Loads one thing about a title, and never shows what belongs to an earlier one. */
-function useFact<T>(key: string, load: () => Promise<T>): Loaded<T> & { retry: () => void } {
+export function useFact<T>(key: string, load: () => Promise<T>): Loaded<T> & { retry: () => void } {
   const [state, setState] = useState<Loaded<T> & { key: string }>({ key });
   const [run, setRun] = useState(0);
   useEffect(() => {
@@ -29,7 +29,20 @@ function useFact<T>(key: string, load: () => Promise<T>): Loaded<T> & { retry: (
   }, [key, run]);
   return { ...(state.key === key ? { data: state.data, failed: state.failed } : {}), retry: () => setRun(run + 1) };
 }
-const keyOf = (title: TitleRef) => `${title.mediaType}:${title.tmdbId}`;
+export const keyOf = (title: TitleRef) => `${title.mediaType}:${title.tmdbId}`;
+
+/** Opens the trailer on YouTube. It stays away when there is none. */
+export function TrailerButton({ title }: { title: TitleRef }) {
+  const [error, setError] = useState<string | null>(null);
+  const { data: url } = useFact<string | null>(keyOf(title), () => getTrailer(title));
+  if (!url) return null;
+  return (
+    <>
+      <Button icon="play-circle" label="Watch the trailer" onPress={() => { setError(null); Linking.openURL(url).catch((cause) => setError(errorText(cause, "The trailer could not be opened."))); }} />
+      {error && <Text accessibilityLiveRegion="polite" style={text.error}>{error}</Text>}
+    </>
+  );
+}
 
 export function WhereToWatch({ bookmark, title }: { bookmark: Bookmark; title: TitleRef }) {
   const [country, setCountry] = useStored("watch-country", guessCountry(), (stored) => (COUNTRIES.some((item) => item.code === stored) ? stored as string : guessCountry()));

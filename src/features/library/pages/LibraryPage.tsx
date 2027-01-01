@@ -7,6 +7,7 @@ import { useAllLibraryBookmarks } from "../useLibraryBookmarks";
 import { canLookUp } from "@watchmarks/shared/library";
 import { FindDetails } from "../components/FindDetails";
 import { HiddenItems } from "../components/HiddenItems";
+import { Selectable, SelectButton } from "../components/Selectable";
 import { LibraryRail } from "../components/LibraryRail";
 
 export default function LibraryPage() {
@@ -23,6 +24,7 @@ export default function LibraryPage() {
   }
 
   return (
+    <Selectable bookmarks={uniqueBookmarks}>
     <main className="min-h-screen pb-24 pt-[72px] text-white">
       {next ? (
         <section className="relative min-h-[42vh] overflow-hidden border-b border-white/[0.06] px-5 py-12 sm:px-10 lg:px-14" aria-labelledby="watch-next-title">
@@ -49,9 +51,10 @@ export default function LibraryPage() {
       ) : null}
 
       <div className="space-y-10 px-5 py-10 sm:px-10 lg:px-14">
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
           <h1 className="text-2xl font-bold">Your saved library</h1>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            {groups.allSaved.length > 0 && <SelectButton />}
             <Button asChild variant="outline"><Link to="/collections"><FolderOpen className="mr-2 h-4 w-4" />Collections</Link></Button>
             <Button asChild variant="outline"><Link to="/search"><Search className="mr-2 h-4 w-4" />Search</Link></Button>
           </div>
@@ -67,5 +70,6 @@ export default function LibraryPage() {
         {query.isError && <p role="alert" className="text-sm text-destructive">Could not load your saved library. Try again.</p>}
       </div>
     </main>
+    </Selectable>
   );
 }

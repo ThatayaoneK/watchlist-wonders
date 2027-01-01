@@ -1,33 +1,20 @@
-import {
-  addDoc, collection, deleteDoc, doc, limit, onSnapshot, orderBy, query, updateDoc, type DocumentData, type UpdateData,
-} from "firebase/firestore";
+import { limit, onSnapshot, orderBy, query, type DocumentData } from "firebase/firestore";
 import { normalizeBookmark } from "@watchmarks/shared/bookmarkNormalizer";
 import { buildBookmarkPatch } from "@watchmarks/shared/bookmarkPatch";
 import { parseCaptureRecord, type CaptureRecord } from "@watchmarks/shared/capture";
 import type { Bookmark, BookmarkCollection } from "@watchmarks/shared/database";
 import { cleanCollectionName } from "@watchmarks/shared/library";
 import { buildLifecycleUpdate } from "@watchmarks/shared/lifecycle";
-import { auth, db } from "./firebase";
+import { change, mine, newId, uid, watch, type Watcher } from "./sync";
 
 export interface StoredBookmark { bookmark: Bookmark; stored: DocumentData }
 
-function uid(): string {
-  const user = auth.currentUser;
-  if (!user) throw new Error("Sign in first.");
-  return user.uid;
-}
-const mine = (name: string) => collection(db, "users", uid(), name);
-
-export function watchBookmarks(onItems: (items: StoredBookmark[]) => void, onError: () => void): () => void {
-  return onSnapshot(mine("bookmarks"), (snapshot) => {
-    onItems(snapshot.docs.map((item) => ({ stored: item.data(), bookmark: normalizeBookmark(item.id, item.data()) })));
-  }, onError);
+export function watchBookmarks(onItems: (items: StoredBookmark[]) => void, onLive: Watcher["onLive"], onError: () => void): () => void {
+  return watch("bookmarks", mine("bookmarks"), { onDocs: (docs) => onItems([...docs].map(([id, stored]) => ({ stored, bookmark: normalizeBookmark(id, stored) }))), onLive, onError });
 }
 
 export function watchCollections(onItems: (items: BookmarkCollection[]) => void, onError: () => void): () => void {
-  return onSnapshot(query(mine("bookmarkCollections"), orderBy("created_at", "asc")), (snapshot) => {
-    onItems(snapshot.docs.map((item) => ({ ...item.data(), id: item.id } as BookmarkCollection)));
-  }, onError);
+  return watch("bookmarkCollections", query(mine("bookmarkCollections"), orderBy("created_at", "asc")), { onDocs: (docs) => onItems([...docs].map(([id, stored]) => ({ ...stored, id } as BookmarkCollection))), onError });
 }
 
 export function watchCaptures(onItems: (items: CaptureRecord[]) => void, onError: () => void): () => void {
@@ -37,24 +24,27 @@ export function watchCaptures(onItems: (items: CaptureRecord[]) => void, onError
 }
 
 export async function updateBookmark({ bookmark, stored }: StoredBookmark, updates: Partial<Bookmark>): Promise<void> {
-  const patch = buildBookmarkPatch(stored, updates) as UpdateData<DocumentData>;
-  await updateDoc(doc(mine("bookmarks"), bookmark.id), patch);
+  await change("bookmarks", bookmark.id, "update", buildBookmarkPatch(stored, updates));
 }
 export const updateStatus = (item: StoredBookmark, status: Bookmark["status"], scheduledAt?: Date): Promise<void> =>
   updateBookmark(item, { ...buildLifecycleUpdate(item.bookmark, status, new Date()), ...(scheduledAt ? { scheduled_at: scheduledAt.toISOString() } : {}) });
-export const deleteBookmark = (id: string): Promise<void> => deleteDoc(doc(mine("bookmarks"), id));
+export const deleteBookmark = (id: string): Promise<void> => change("bookmarks", id, "delete");
 
 function freeName(raw: string, existing: BookmarkCollection[], exceptId?: string): string {
   const name = cleanCollectionName(raw);
   if (existing.some((item) => item.id !== exceptId && item.name.toLowerCase() === name.toLowerCase())) throw new Error(`You already have a collection called "${name}".`);
   return name;
 }
+/** Gives the id at once, because the server may only hear of it later. */
 export async function createCollection(raw: string, existing: BookmarkCollection[]): Promise<string> {
   const now = new Date().toISOString();
-  return (await addDoc(mine("bookmarkCollections"), { user_id: uid(), name: freeName(raw, existing), created_at: now, updated_at: now })).id;
+  const name = freeName(raw, existing);
+  const id = newId("bookmarkCollections");
+  change("bookmarkCollections", id, "set", { user_id: uid(), name, created_at: now, updated_at: now }).catch((error) => console.warn("The collection could not be saved", error));
+  return id;
 }
 export async function renameCollection(id: string, raw: string, existing: BookmarkCollection[]): Promise<void> {
-  await updateDoc(doc(mine("bookmarkCollections"), id), { name: freeName(raw, existing, id), updated_at: new Date().toISOString() });
+  await change("bookmarkCollections", id, "update", { name: freeName(raw, existing, id), updated_at: new Date().toISOString() });
 }
 /** Its items stay in the library; the server takes the id off them. */
-export const deleteCollection = (id: string): Promise<void> => deleteDoc(doc(mine("bookmarkCollections"), id));
+export const deleteCollection = (id: string): Promise<void> => change("bookmarkCollections", id, "delete");

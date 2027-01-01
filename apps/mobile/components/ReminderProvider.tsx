@@ -46,7 +46,7 @@ export function ReminderProvider({ uid, children }: { uid: string; children: Rea
   const [saved, setSaved] = useState<Record<string, string>>({});
   const key = `reminders-after-saving:${uid}`;
 
-  useEffect(() => watchReminders(uid, (next) => { setFailed(false); setReminders(next); }, () => setFailed(true)), [uid]);
+  useEffect(() => watchReminders((next) => { setFailed(false); setReminders(next); }, () => setFailed(true)), [uid]);
   useEffect(() => {
     const look = () => { setNow(new Date()); notificationAccess().then(setAccess, () => undefined); };
     look();

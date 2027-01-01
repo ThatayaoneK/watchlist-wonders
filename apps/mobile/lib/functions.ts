@@ -13,7 +13,7 @@ import {
   type TitleSearchRequest,
   type TitleSearchResponse,
 } from "@watchmarks/shared/capture";
-import type { SimilarTitle, TitleDetailsResponse, TitleRef, WatchProvidersResponse } from "@watchmarks/shared/watch";
+import { trailerLinks, type SimilarTitle, type TitleDetailsResponse, type TitleRef, type TrailerResponse, type WatchProvidersResponse } from "@watchmarks/shared/watch";
 import { functions } from "./firebase";
 
 async function call<Request extends object, Response>(name: string, data: Request, timeout = 70_000): Promise<Response> {
@@ -43,6 +43,9 @@ export const getSocialStatus = (): Promise<SocialStatusResponse> => call("getSoc
 export const createSocialLinkCode = (platform: SocialPlatform): Promise<SocialLinkCodeResponse> => call("createSocialLinkCode", { platform }, 20_000);
 export const disconnectSocialAccount = (platform: SocialPlatform): Promise<{ ok: true }> => call("disconnectSocialAccount", { platform }, 20_000);
 
+/** Deletes the library, the files and the sign-in. It cannot be undone. */
+export const deleteAccount = (): Promise<{ ok: true }> => call("deleteAccount", { confirm: "DELETE" }, 120_000);
+
 /** Only messages our own server wrote for people are shown; the rest are not helpful. */
 export function errorText(error: unknown, fallback = "That didn't work. Please try again."): string {
   const { code = "", message = "" } = (error ?? {}) as { code?: string; message?: string };
@@ -68,3 +71,4 @@ function ask<Response>(action: string, { tmdbId, mediaType }: TitleRef, extra: {
 export const getWatchProviders = (title: TitleRef, country: string): Promise<WatchProvidersResponse> => ask("watchProviders", title, { preferredRegion: country });
 export const getTitleDetails = (title: TitleRef): Promise<TitleDetailsResponse> => ask("details", title);
 export const getSimilarTitles = async (title: TitleRef): Promise<SimilarTitle[]> => (await ask<{ items?: SimilarTitle[] }>("similarTitles", title)).items ?? [];
+export const getTrailer = async (title: TitleRef): Promise<string | null> => trailerLinks((await ask<TrailerResponse>("trailer", title)).embedUrl)?.watch ?? null;

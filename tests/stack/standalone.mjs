@@ -61,6 +61,28 @@ assert.ok(!JSON.stringify((await getFirestore().collection(`users/${localId}/cap
 await runCaptureJob(job.ref);
 assert.equal((await job.ref.get()).get("request.image"), undefined);
 assert.equal((await library()).length, 3);
+// Deleting an account leaves nothing of it, and nothing of anyone else is touched.
+const db = getFirestore();
+const other = "someone-else";
+await Promise.all([
+  db.doc(`users/${localId}/bookmarkCollections/c`).set({ name: "Films" }), db.doc(`users/${localId}/following/${other}`).set({}), db.doc(`users/${other}/followers/${localId}`).set({}),
+  db.doc("publicBookmarkOwners/mine").set({ uid: localId }), db.doc("publicBookmarks/mine").set({ title: "Dune" }), db.doc("socialSenders/mine").set({ uid: localId }),
+  db.doc("bookmarkMigrationBackups/mine").set({ sourcePath: `users/${localId}/bookmarks/a` }), db.doc(`feed/${localId}/items/a`).set({}),
+  db.doc(`users/${other}/bookmarks/a`).set({ title: "Heat" }), db.doc("publicBookmarkOwners/theirs").set({ uid: other }), db.doc("publicBookmarks/theirs").set({ title: "Heat" }),
+  db.doc("bookmarkMigrationBackups/theirs").set({ sourcePath: `users/${other}/bookmarks/a` }),
+]);
+assert.equal((await post(`${base}/deleteAccount`, { data: { confirm: "DELETE" } })).status, 401);
+assert.equal((await call("deleteAccount", {})).status, 400);
+assert.ok((await library()).length > 0);
+assert.deepEqual((await call("deleteAccount", { confirm: "DELETE" })).body.result, { ok: true });
+assert.deepEqual(await db.doc(`users/${localId}`).listCollections(), []);
+assert.ok((await db.collection("captureJobs").where("uid", "==", localId).get()).empty);
+const exists = async (path) => (await db.doc(path).get()).exists;
+for (const path of [`users/${other}/followers/${localId}`, "publicBookmarkOwners/mine", "publicBookmarks/mine", "socialSenders/mine", "bookmarkMigrationBackups/mine", `feed/${localId}/items/a`, `captureQuotas/${localId}`]) assert.ok(!(await exists(path)), `${path} is left`);
+for (const path of [`users/${other}/bookmarks/a`, "publicBookmarkOwners/theirs", "publicBookmarks/theirs", "bookmarkMigrationBackups/theirs"]) assert.ok(await exists(path), `${path} is gone`);
+const signIn = await post("http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=t", { email: account.body.email, password: "testing123" });
+assert.equal(signIn.status, 400, "the sign-in still works");
+
 server.close();
 console.log("The backend works outside Firebase.");
 process.exit(0);

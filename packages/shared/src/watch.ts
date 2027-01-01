@@ -1,4 +1,5 @@
 import type { Bookmark } from "./database";
+import type { SeriesEpisodes } from "./episodes";
 
 /** What the `tmdbProxy` function takes and gives. */
 export type TmdbMediaType = "movie" | "tv";
@@ -9,6 +10,15 @@ export interface TitleDetailsResponse {
   genres: { id: number; name: string }[];
   cast: { name: string; character: string; profileUrl: string | null }[];
   director: string | null;
+  /** Only for a series. */
+  series?: SeriesEpisodes | null;
+}
+export interface TrailerResponse { embedUrl: string | null }
+
+/** A trailer to play on the page, and the same one on YouTube. */
+export function trailerLinks(embedUrl: string | null | undefined): { embed: string; watch: string } | null {
+  const key = embedUrl?.match(/^https:\/\/www\.youtube(?:-nocookie)?\.com\/embed\/([\w-]{6,20})/)?.[1];
+  return key ? { embed: `https://www.youtube-nocookie.com/embed/${key}?autoplay=1&rel=0&playsinline=1`, watch: `https://www.youtube.com/watch?v=${key}` } : null;
 }
 
 export interface TitleRef { tmdbId: number; mediaType: TmdbMediaType }

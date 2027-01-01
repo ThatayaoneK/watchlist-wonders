@@ -56,7 +56,10 @@ import { useToast } from "@/hooks/use-toast";
 import { formatRuntime, getMoodEmoji } from "@/lib/utils";
 import { FEATURES } from "@/config/features";
 import { useWatchCountry } from "@/hooks/useWatchCountry";
+import { EpisodeTracker } from "@/components/detail/EpisodeTracker";
+import { TrailerButton } from "@/components/detail/TrailerButton";
 import { WhereToWatch } from "@/components/detail/WhereToWatch";
+import { tmdbMediaType } from "@watchmarks/shared/watch";
 import { watchOptions } from "@watchmarks/shared/watch";
 import { OrganizeCard } from "@/components/detail/OrganizeCard";
 import { TitleMatchDialog } from "@/components/detail/TitleMatchDialog";
@@ -353,7 +356,6 @@ const BookmarkDetail = () => {
     || bookmark.poster_url;
   const voteAverage = bookmark.metadata?.vote_average as number | undefined;
   const overview = bookmark.metadata?.overview as string | undefined;
-  const trailerUrl = bookmark.metadata?.trailer_url as string | undefined;
   // The saved genres show even when live title details can't be loaded.
   const genres = bookmarkGenres(bookmark).length ? bookmarkGenres(bookmark) : (tmdbDetails?.genres ?? []).map((genre) => genre.name);
   const totalSeasons = typeof bookmark.metadata?.total_seasons === "number" ? bookmark.metadata.total_seasons : null;
@@ -455,6 +457,7 @@ const BookmarkDetail = () => {
           <Play className="w-4 h-4 fill-black" />
           <span className="text-sm whitespace-nowrap">Watch Now</span>
         </button>
+        {effectiveTmdbId && !needsResolution && <TrailerButton tmdbId={effectiveTmdbId} mediaType={tmdbMediaType(bookmark.type)} title={bookmark.title} />}
 
         {/* Mark as watched — filled ring when active for immediate feedback */}
         {needsResolution && (
@@ -567,11 +570,6 @@ const BookmarkDetail = () => {
               {bookmark.is_vaulted ? <Unlock className="w-4 h-4 mr-2" /> : <Lock className="w-4 h-4 mr-2" />}
               {bookmark.is_vaulted ? "Remove from Vault" : "Move to Vault"}
             </DropdownMenuItem>}
-            {trailerUrl && isSafeUrl(trailerUrl) && (
-              <DropdownMenuItem onClick={() => openSafeLink(trailerUrl)} className="text-white/85 focus:text-white focus:bg-white/10">
-                <Play className="w-4 h-4 mr-2" />Watch Trailer
-              </DropdownMenuItem>
-            )}
             {bookmark.source_url && isSafeUrl(bookmark.source_url) && (
               <DropdownMenuItem onClick={() => openSafeLink(bookmark.source_url!)} className="text-white/85 focus:text-white focus:bg-white/10">
                 <ExternalLink className="w-4 h-4 mr-2" />Open Source
@@ -707,6 +705,8 @@ const BookmarkDetail = () => {
                   </div>
                 )}
               </div>
+
+              {bookmark.type === "series" && tmdbDetails?.series && <EpisodeTracker key={bookmark.id} bookmark={bookmark} series={tmdbDetails.series} />}
 
               <OrganizeCard bookmark={bookmark} onFixMatch={() => setResolutionPickerOpen(true)} />
 

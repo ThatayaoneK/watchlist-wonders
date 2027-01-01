@@ -12,7 +12,7 @@ export interface StandaloneOptions {
 /** What the website and the app call. Public sharing and admin functions rely on database events, so they stay on Firebase. */
 const SERVED = [
   "captureBookmark", "captureShare", "confirmCandidate", "retryExtraction", "searchTitles", "selectResolutionCandidate",
-  "enrich", "tmdbProxy", "refreshWatchAvailability", "reportClientError",
+  "enrich", "tmdbProxy", "refreshWatchAvailability", "reportClientError", "deleteAccount",
   "getSocialStatus", "createSocialLinkCode", "disconnectSocialAccount",
   // These exist only when a social account is set up.
   "startSocialConnection", "socialOAuthCallback", "metaWebhook", "tiktokWebhook",

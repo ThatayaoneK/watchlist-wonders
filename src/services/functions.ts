@@ -135,3 +135,6 @@ export async function reportClientError(payload: {
   const callable = httpsCallable<typeof payload, { accepted: true }>(fbFunctions, "reportClientError");
   await callable(payload);
 }
+
+/** Deletes the library, the files and the sign-in. It cannot be undone. */
+export const deleteAccount = (): Promise<{ ok: true }> => call("deleteAccount", { confirm: "DELETE" });

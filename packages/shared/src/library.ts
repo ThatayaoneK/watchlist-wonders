@@ -150,6 +150,17 @@ export function shortTitle(title: string): string {
 
 export const COLLECTION_NAME_MAX = 40;
 
+/** The most collections the database rules accept on one item. */
+export const MAX_COLLECTIONS = 20;
+
+/** An item's collections with one added, or null when it is already there. */
+export function withCollection(bookmark: Pick<Bookmark, "collection_ids">, id: string): string[] | null {
+  const ids = bookmark.collection_ids ?? [];
+  if (ids.includes(id)) return null;
+  if (ids.length >= MAX_COLLECTIONS) throw new Error(`An item can be in up to ${MAX_COLLECTIONS} collections.`);
+  return [...ids, id];
+}
+
 export function cleanCollectionName(name: string): string {
   const cleaned = name.trim().replace(/\s+/g, " ");
   if (!cleaned) throw new Error("Give the collection a name.");
