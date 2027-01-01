@@ -91,11 +91,11 @@ const Settings = () => {
       return;
     }
 
-    // Validate file size (max 5MB)
-    if (file.size > 5 * 1024 * 1024) {
+    // Validate file size (max 20MB). It is made small before it is sent.
+    if (file.size > 20 * 1024 * 1024) {
       toast({
         title: "File too large",
-        description: "Please upload an image under 5MB.",
+        description: "Please upload an image under 20MB.",
         variant: "destructive",
       });
       return;
@@ -344,7 +344,7 @@ const Settings = () => {
                     </button>
                   </div>
                   <div className="flex flex-col gap-2">
-                    <input ref={fileInputRef} type="file" accept="image/*" onChange={handleAvatarUpload} className="hidden" />
+                    <input ref={fileInputRef} type="file" accept="image/*" aria-label="Profile picture file" onChange={handleAvatarUpload} className="hidden" />
                     <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()} disabled={uploading}>
                       {uploading ? "Uploading…" : "Change photo"}
                     </Button>

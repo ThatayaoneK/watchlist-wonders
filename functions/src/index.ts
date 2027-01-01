@@ -28,6 +28,7 @@ export { tmdbProxy } from "./tmdb.js";
 export { refreshWatchAvailability } from "./availabilityRefresh.js";
 export { setBookmarkSharing, listPublicBookmarks } from "./sharing.js";
 export { deleteAccount } from "./deleteAccount.js";
+export { profilePicture } from "./profilePicture.js";
 export { onBookmarkDeleted } from "./bookmarkDeletion.js";
 export { reportClientError } from "./clientErrors.js";
 export { migrateBookmarksV2 } from "./migration/bookmarkV2.js";

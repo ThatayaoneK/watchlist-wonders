@@ -5,7 +5,7 @@ const SITE = process.argv[2] ?? "https://watch-wonders.web.app";
 
 let failed = false;
 const report = (good, text) => { if (!good) failed = true; console.log(`${good ? "PASS" : "FAIL"}  ${text}`); };
-await temporaryPerson(async ({ email, password, library, exists }) => {
+await temporaryPerson(async ({ email, password, library, picture, exists }) => {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1200, height: 850 } });
   const refused = [];
@@ -78,11 +78,18 @@ await temporaryPerson(async ({ email, password, library, exists }) => {
     report((await library()).some((item) => item.media?.title === "Parasite" && item.library.state === "watched"), "A poster can be selected and marked as watched");
 
     await page.goto(`${SITE}/settings`);
+    await page.getByLabel("Profile picture file").setInputFiles({ name: "me.png", mimeType: "image/png", buffer: await page.screenshot() });
+    const shown = page.getByRole("img", { name: "Profile" }).first();
+    await shown.waitFor({ timeout: 30_000 });
+    await page.reload();
+    await shown.waitFor({ timeout: 30_000 });
+    report(await picture(), "A profile picture is saved and still shows after reloading");
     await page.getByRole("button", { name: "Delete my account" }).click({ timeout: 15_000 });
     await page.getByLabel("Type DELETE to confirm").fill("DELETE");
     await page.getByRole("button", { name: "Delete everything" }).click();
     await page.waitForURL("**/auth", { timeout: 60_000 });
     report((await library()).length === 0 && !(await exists()), "Deleting the account removes the library and the sign-in");
+    report(!(await picture()), "Deleting the account removes the profile picture");
   } catch (error) {
     report(false, `${error.message.split("\n")[0]} at ${page.url()}`);
     console.log((await page.locator("body").innerText().catch(() => "")).slice(0, 800));

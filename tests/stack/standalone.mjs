@@ -1,11 +1,11 @@
-// Checks the backend outside Firebase, against the auth and Firestore emulators and made-up titles.
-// firebase emulators:exec --only auth,firestore --project demo-watchmarks "node tests/stack/standalone.mjs"
+// Checks the backend outside Firebase, against the auth, Firestore and storage emulators and made-up titles.
+// firebase emulators:exec --only auth,firestore,storage --project demo-watchmarks "node tests/stack/standalone.mjs"
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
 const require = createRequire(import.meta.url);
 require("./fake-tmdb.cjs");
-Object.assign(process.env, { GCLOUD_PROJECT: "demo-watchmarks", TMDB_API_KEY: "test", YOUTUBE_API_KEY: "test" });
+Object.assign(process.env, { GCLOUD_PROJECT: "demo-watchmarks", TMDB_API_KEY: "test", YOUTUBE_API_KEY: "test", FIREBASE_STORAGE_BUCKET: "demo-watchmarks.appspot.com" });
 const { createStandaloneApp } = require("../../.firebase/backend-stage/lib/standalone.js");
 
 const background = [];
@@ -21,7 +21,9 @@ const account = await post("http://127.0.0.1:9099/identitytoolkit.googleapis.com
 const { idToken, localId } = account.body;
 const call = (name, data) => post(`${base}/${name}`, { data }, { authorization: `Bearer ${idToken}`, origin: "https://watch-wonders.web.app" });
 
-const { getFirestore } = createRequire(new URL("../../.firebase/backend-stage/lib/standalone.js", import.meta.url))("firebase-admin/firestore");
+const admin = createRequire(new URL("../../.firebase/backend-stage/lib/standalone.js", import.meta.url));
+const { getFirestore } = admin("firebase-admin/firestore");
+const files = admin("firebase-admin/storage").getStorage().bucket(process.env.FIREBASE_STORAGE_BUCKET);
 const library = async () => (await getFirestore().collection(`users/${localId}/bookmarks`).get()).docs.map((item) => item.data());
 
 const preflight = await fetch(`${base}/searchTitles`, { method: "OPTIONS", headers: { origin: "https://watch-wonders.web.app", "access-control-request-method": "POST", "access-control-request-headers": "authorization,content-type" } });
@@ -71,6 +73,19 @@ await Promise.all([
   db.doc(`users/${other}/bookmarks/a`).set({ title: "Heat" }), db.doc("publicBookmarkOwners/theirs").set({ uid: other }), db.doc("publicBookmarks/theirs").set({ title: "Heat" }),
   db.doc("bookmarkMigrationBackups/theirs").set({ sourcePath: `users/${other}/bookmarks/a` }),
 ]);
+assert.equal((await post(`${base}/profilePicture`, { data: {} })).status, 401);
+const picture = `data:image/jpeg;base64,${Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16]).toString("base64")}`;
+assert.deepEqual((await call("profilePicture", {})).body.result, { image: null });
+for (const image of ["data:image/svg+xml;base64,PHN2Zz4=", "https://example.com/me.jpg", `${picture}${"A".repeat(200_000)}`]) assert.equal((await call("profilePicture", { image })).status, 400);
+await call("profilePicture", { image: picture });
+assert.deepEqual((await call("profilePicture", {})).body.result, { image: picture });
+await call("profilePicture", { image: null });
+assert.deepEqual((await call("profilePicture", {})).body.result, { image: null });
+// Left in place, so that deleting the account has to take it along.
+await call("profilePicture", { image: picture });
+const mine = [`avatars/${localId}/1.png`, `attachments/${localId}/a/1.pdf`];
+const theirs = [`avatars/${other}/1.png`, `attachments/${other}/a/1.pdf`];
+await Promise.all([...mine, ...theirs].map((path) => files.file(path).save("a file")));
 assert.equal((await post(`${base}/deleteAccount`, { data: { confirm: "DELETE" } })).status, 401);
 assert.equal((await call("deleteAccount", {})).status, 400);
 assert.ok((await library()).length > 0);
@@ -80,6 +95,9 @@ assert.ok((await db.collection("captureJobs").where("uid", "==", localId).get())
 const exists = async (path) => (await db.doc(path).get()).exists;
 for (const path of [`users/${other}/followers/${localId}`, "publicBookmarkOwners/mine", "publicBookmarks/mine", "socialSenders/mine", "bookmarkMigrationBackups/mine", `feed/${localId}/items/a`, `captureQuotas/${localId}`]) assert.ok(!(await exists(path)), `${path} is left`);
 for (const path of [`users/${other}/bookmarks/a`, "publicBookmarkOwners/theirs", "publicBookmarks/theirs", "bookmarkMigrationBackups/theirs"]) assert.ok(await exists(path), `${path} is gone`);
+const kept = (await files.getFiles())[0].map((file) => file.name);
+for (const path of mine) assert.ok(!kept.includes(path), `${path} is left`);
+for (const path of theirs) assert.ok(kept.includes(path), `${path} is gone`);
 const signIn = await post("http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=t", { email: account.body.email, password: "testing123" });
 assert.equal(signIn.status, 400, "the sign-in still works");
 

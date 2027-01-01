@@ -1,79 +1,36 @@
-import { useState, useEffect } from 'react';
-import { ref, uploadBytes, getDownloadURL, listAll, deleteObject } from 'firebase/storage';
-import { storage } from '@/lib/firebase';
-import { useAuth } from '@/contexts/AuthContext';
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "@/contexts/AuthContext";
+import { getProfilePicture, setProfilePicture } from "@/services/functions";
+
+const SIZE = 256;
+
+/** The middle of the picture as a small square, so that it fits in the database. */
+async function makeSmall(file: File): Promise<string> {
+  const picture = await createImageBitmap(file);
+  const side = Math.min(picture.width, picture.height);
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = SIZE;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("This browser can't make the picture smaller");
+  // JPEG has no see-through parts.
+  context.fillStyle = "#141414";
+  context.fillRect(0, 0, SIZE, SIZE);
+  context.imageSmoothingQuality = "high";
+  context.drawImage(picture, (picture.width - side) / 2, (picture.height - side) / 2, side, side, 0, 0, SIZE, SIZE);
+  picture.close();
+  return canvas.toDataURL("image/jpeg", 0.85);
+}
 
 export function useAvatar() {
   const { user } = useAuth();
-  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
-  const [uploading, setUploading] = useState(false);
-
-  useEffect(() => {
-    if (user) {
-      fetchAvatar();
-    } else {
-      setAvatarUrl(null);
-    }
-  }, [user]);
-
-  const fetchAvatar = async () => {
-    if (!user) return;
-    try {
-      const avatarRef = ref(storage, `avatars/${user.uid}`);
-      const list = await listAll(avatarRef);
-      if (list.items.length > 0) {
-        const url = await getDownloadURL(list.items[list.items.length - 1]);
-        setAvatarUrl(url);
-      }
-    } catch (error) {
-      console.error('Error fetching avatar:', error);
-    }
-  };
-
-  const uploadAvatar = async (file: File): Promise<string | null> => {
-    if (!user) return null;
-    setUploading(true);
-    try {
-      // Delete existing avatars first
-      const avatarRef = ref(storage, `avatars/${user.uid}`);
-      const list = await listAll(avatarRef);
-      await Promise.all(list.items.map((item) => deleteObject(item)));
-
-      // Upload new avatar
-      const fileExt = file.name.split('.').pop();
-      const filePath = `avatars/${user.uid}/${Date.now()}.${fileExt}`;
-      const fileRef = ref(storage, filePath);
-      await uploadBytes(fileRef, file);
-      const url = await getDownloadURL(fileRef);
-      setAvatarUrl(url);
-      return url;
-    } catch (error) {
-      console.error('Error uploading avatar:', error);
-      return null;
-    } finally {
-      setUploading(false);
-    }
-  };
-
-  const deleteAvatar = async (): Promise<boolean> => {
-    if (!user) return false;
-    try {
-      const avatarRef = ref(storage, `avatars/${user.uid}`);
-      const list = await listAll(avatarRef);
-      await Promise.all(list.items.map((item) => deleteObject(item)));
-      setAvatarUrl(null);
-      return true;
-    } catch (error) {
-      console.error('Error deleting avatar:', error);
-      return false;
-    }
-  };
-
-  return {
-    avatarUrl,
-    uploading,
-    uploadAvatar,
-    deleteAvatar,
-    refreshAvatar: fetchAvatar,
-  };
+  const queryClient = useQueryClient();
+  const queryKey = ["profile-picture", user?.uid];
+  const { data } = useQuery({ queryKey, queryFn: getProfilePicture, enabled: !!user, staleTime: Infinity });
+  const save = useMutation({
+    mutationFn: async (file: File | null) => setProfilePicture(file && await makeSmall(file)),
+    onSuccess: async (image) => { await queryClient.cancelQueries({ queryKey }); queryClient.setQueryData(queryKey, image); },
+    onError: (error) => console.error("The profile picture was not saved", error),
+  });
+  const change = (file: File | null): Promise<boolean> => save.mutateAsync(file).then(() => true, () => false);
+  return { avatarUrl: data ?? null, uploading: save.isPending, uploadAvatar: (file: File) => change(file), deleteAvatar: () => change(null) };
 }
