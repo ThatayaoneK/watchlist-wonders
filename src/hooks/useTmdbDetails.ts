@@ -1,22 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
+import type { TitleDetailsResponse } from '@watchmarks/shared/watch';
 import { fetchTmdbDetailsViaProxy } from '@/services/tmdbProxy';
-
-export interface TmdbCastMember {
-  name: string;
-  character: string;
-  profileUrl: string | null;
-}
-
-export interface TmdbDetails {
-  genres: { id: number; name: string }[];
-  cast: TmdbCastMember[];
-  director: string | null;
-}
 
 async function fetchTmdbDetails(
   tmdbId: number | string,
   mediaType: 'movie' | 'tv',
-): Promise<TmdbDetails> {
+): Promise<TitleDetailsResponse> {
   return fetchTmdbDetailsViaProxy(tmdbId, mediaType);
 }
 

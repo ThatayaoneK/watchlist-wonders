@@ -1,5 +1,5 @@
 import { httpsCallable } from "firebase/functions";
-import type { SimilarTitle, TitleDetailsResponse, TmdbMediaType, WatchProvidersResponse } from "@watchmarks/shared/watch";
+import type { SimilarTitle, TitleDetailsResponse, TmdbMediaType, TrailerResponse, WatchProvidersResponse } from "@watchmarks/shared/watch";
 import { fbFunctions } from "@/lib/firebase";
 
 export type { WatchProvidersResponse };
@@ -19,10 +19,6 @@ interface SearchIdResponse {
 
 interface SimilarTitlesResponse {
   items: SimilarTitle[];
-}
-
-interface TrailerResponse {
-  embedUrl: string | null;
 }
 
 const tmdbProxyCallable = httpsCallable<TmdbProxyPayload, unknown>(fbFunctions, "tmdbProxy");

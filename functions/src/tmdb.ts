@@ -1,6 +1,7 @@
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { defineSecret } from 'firebase-functions/params';
 import * as logger from 'firebase-functions/logger';
+import { seriesEpisodes } from '@watchmarks/shared';
 import { redactError } from './lib/logSafety';
 
 const tmdbApiKey = defineSecret('TMDB_API_KEY');
@@ -301,6 +302,7 @@ async function handleDetails(tmdbId: number, mediaType: TmdbMediaType, apiKey: s
       directorEntry && typeof directorEntry === 'object'
         ? (((directorEntry as Record<string, unknown>).name as string | undefined) ?? null)
         : null,
+    ...(mediaType === 'tv' ? { series: seriesEpisodes(data) } : {}),
   };
 }
 

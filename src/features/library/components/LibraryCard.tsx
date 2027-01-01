@@ -2,6 +2,7 @@ import { useEffect, useRef, type KeyboardEvent, type MouseEvent, type PointerEve
 import { Link } from "react-router-dom";
 import { Check, Film } from "lucide-react";
 import type { Bookmark } from "@/types/database";
+import { episodeProgress } from "@watchmarks/shared/episodes";
 import { useSelection } from "../selection";
 
 const HOLD_MS = 450;
@@ -10,6 +11,7 @@ const MOVED_PX = 10;
 /** A poster that opens its page. Holding it, or the circle that appears on hover, starts choosing several. */
 export function LibraryCard({ bookmark }: { bookmark: Bookmark }) {
   const { ids, start, toggle } = useSelection();
+  const progress = episodeProgress(bookmark);
   const choosing = ids !== null;
   const chosen = ids?.has(bookmark.id) ?? false;
   const hold = useRef<{ timer: number; x: number; y: number } | null>(null);
@@ -63,11 +65,12 @@ export function LibraryCard({ bookmark }: { bookmark: Bookmark }) {
               <Film className="h-9 w-9" />
             </div>
           )}
+          {progress && <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-1 bg-black/60"><span className="block h-full bg-primary" style={{ width: `${(progress.watched / progress.total) * 100}%` }} /></span>}
           {chosen && <span aria-hidden="true" className="absolute inset-0 rounded-md border-4 border-primary" />}
           {choosing && <span aria-hidden="true" className={`absolute left-2 top-2 flex h-7 w-7 items-center justify-center rounded-full border-2 ${chosen ? "border-primary bg-primary" : "border-white bg-black/40"}`}>{chosen && <Check className="h-4 w-4 text-white" />}</span>}
         </div>
         <span className="mt-2 block truncate text-sm font-medium text-white">{bookmark.title}</span>
-        <span className="block truncate text-xs capitalize text-white/45">{bookmark.type}</span>
+        <span className={`block truncate text-xs text-white/45 ${progress ? "" : "capitalize"}`}>{progress ? `Episode ${progress.watched} of ${progress.total}` : bookmark.type}</span>
       </Link>
       {!choosing && (
         <button

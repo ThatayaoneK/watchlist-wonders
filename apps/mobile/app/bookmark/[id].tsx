@@ -5,9 +5,10 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import type { Bookmark } from "@watchmarks/shared/database";
 import { bookmarkGenres, isUnresolvedBookmark, MAX_COLLECTIONS } from "@watchmarks/shared/library";
 import { Cover, ProviderBadge, tint } from "../../components/Cover";
+import { Episodes } from "../../components/Episodes";
 import { useLibrary } from "../../components/LibraryProvider";
 import { useReminders } from "../../components/ReminderProvider";
-import { CastAndSimilar, Stars, WhereToWatch } from "../../components/TitleFacts";
+import { CastAndSimilar, Stars, TrailerButton, WhereToWatch } from "../../components/TitleFacts";
 import { Button, Card, Chip, Field, Message, Section, text, type IconName } from "../../components/ui";
 import { coverUrl, shortTitle } from "../../lib/cover";
 import { remindAt, reminderLabel } from "@watchmarks/shared/reminders";
@@ -74,10 +75,12 @@ export default function BookmarkScreen() {
       {error && <Text accessibilityLiveRegion="polite" style={text.error}>{error}</Text>}
 
       <View style={{ gap: space.sm }}>
+        {title && <TrailerButton title={title} />}
         {!matched && <Button kind="primary" icon="search" label="Find the title" onPress={match} />}
         {hasSource && <Button icon="external-link" label="Open the original" onPress={() => change(Linking.openURL(bookmark.source_url!))} />}
       </View>
 
+      {title && bookmark.type === "series" && <Episodes bookmark={bookmark} title={title} onChange={(update) => change(updateBookmark(item, update))} />}
       {title && <WhereToWatch bookmark={bookmark} title={title} />}
 
       <Section title="Status">

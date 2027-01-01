@@ -6,6 +6,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Bookmark } from "@watchmarks/shared/database";
 import { browseLibrary, canLookUp, isUnresolvedBookmark, LIBRARY_SORTS, lookUpAll, lookupSummary, type LibraryFilters, type LibrarySort } from "@watchmarks/shared/library";
+import { episodeProgress } from "@watchmarks/shared/episodes";
 import { watchNext, type Pick } from "@watchmarks/shared/picks";
 import { Bell } from "../../components/Bell";
 import { Cover, ProviderBadge } from "../../components/Cover";
@@ -209,7 +210,8 @@ function Featured({ pick: { bookmark: item, reason }, onPress }: { pick: Pick; o
 function Tile({ item, width, selected, onPress, onLongPress }: { item: Bookmark; width: number; selected?: boolean; onPress: () => void; onLongPress?: () => void }) {
   const unresolved = isUnresolvedBookmark(item);
   const attention = item.metadata?.resolution_status === "needs_selection" ? "Choose a title" : "Needs a title";
-  const detail = [unresolved ? PROVIDER_LABELS[item.provider] : TYPE_LABELS[item.type], !unresolved && item.release_year].filter(Boolean).join(" · ");
+  const progress = episodeProgress(item);
+  const detail = progress ? `Episode ${progress.watched} of ${progress.total}` : [unresolved ? PROVIDER_LABELS[item.provider] : TYPE_LABELS[item.type], !unresolved && item.release_year].filter(Boolean).join(" · ");
   return (
     <Pressable accessibilityRole={selected === undefined ? "button" : "checkbox"} accessibilityState={selected === undefined ? undefined : { checked: selected }} accessibilityHint={onLongPress && "Hold to select"} onLongPress={onLongPress} delayLongPress={350} accessibilityLabel={[item.title, detail, STATUS_LABELS[item.status], unresolved && attention].filter(Boolean).join(", ")} onPress={onPress} style={({ pressed }) => [{ width, gap: 2 }, pressed && { opacity: 0.7 }]}>
       <Cover url={item.poster_url} provider={item.provider} width={width} style={{ marginBottom: 6 }}>
@@ -218,6 +220,7 @@ function Tile({ item, width, selected, onPress, onLongPress }: { item: Bookmark;
         {item.status === "done" && <View style={[styles.corner, { left: 6, backgroundColor: color.success }]}><Feather name="check" size={14} color="#000" /></View>}
         {item.status === "watching" && <View style={[styles.corner, { left: 6, backgroundColor: color.primary }]}><Feather name="play" size={12} color="#fff" /></View>}
         {item.status === "scheduled" && <View style={[styles.corner, { left: 6, backgroundColor: color.text }]}><Feather name="calendar" size={12} color="#000" /></View>}
+        {progress && <View style={styles.progress}><View style={[styles.progressDone, { width: `${Math.round((progress.watched / progress.total) * 100)}%` }]} /></View>}
         {selected !== undefined && (
           <View style={[styles.choice, selected && styles.chosen]}>
             <View style={[styles.tick, selected && styles.ticked]}>{selected && <Feather name="check" size={18} color="#fff" />}</View>
@@ -280,11 +283,13 @@ const styles = StyleSheet.create({
   attention: { flexDirection: "row", alignItems: "center", gap: space.md, padding: space.md, borderRadius: 12, borderWidth: 1, borderColor: "rgba(200,169,107,0.3)", backgroundColor: "rgba(200,169,107,0.1)" },
   attentionIcon: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(200,169,107,0.16)" },
   corner: { position: "absolute", top: 6, width: 22, height: 22, borderRadius: 11, alignItems: "center", justifyContent: "center" },
+  progress: { position: "absolute", left: 0, right: 0, bottom: 0, height: 4, backgroundColor: "rgba(0,0,0,0.6)" },
+  progressDone: { height: 4, backgroundColor: color.primary },
   choice: { ...StyleSheet.absoluteFillObject, alignItems: "center", justifyContent: "center", borderRadius: radius, backgroundColor: "rgba(20,20,20,0.35)" },
   chosen: { backgroundColor: "rgba(20,20,20,0.55)", borderWidth: 3, borderColor: color.primary },
   tick: { width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: "#fff", backgroundColor: "rgba(0,0,0,0.35)" },
   ticked: { backgroundColor: color.primary, borderColor: color.primary },
-  source: { position: "absolute", right: 6, bottom: 6 },
+  source: { position: "absolute", right: 6, bottom: 8 },
   tileTitle: { color: color.text, fontSize: 13, lineHeight: 17, fontFamily: font.medium },
   tileDetail: { color: color.muted, fontSize: 12, lineHeight: 16, fontFamily: font.regular },
   skeleton: { flexDirection: "row", flexWrap: "wrap", gap: GAP, paddingHorizontal: space.lg },

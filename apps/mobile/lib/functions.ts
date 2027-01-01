@@ -13,7 +13,7 @@ import {
   type TitleSearchRequest,
   type TitleSearchResponse,
 } from "@watchmarks/shared/capture";
-import type { SimilarTitle, TitleDetailsResponse, TitleRef, WatchProvidersResponse } from "@watchmarks/shared/watch";
+import { trailerLinks, type SimilarTitle, type TitleDetailsResponse, type TitleRef, type TrailerResponse, type WatchProvidersResponse } from "@watchmarks/shared/watch";
 import { functions } from "./firebase";
 
 async function call<Request extends object, Response>(name: string, data: Request, timeout = 70_000): Promise<Response> {
@@ -68,3 +68,4 @@ function ask<Response>(action: string, { tmdbId, mediaType }: TitleRef, extra: {
 export const getWatchProviders = (title: TitleRef, country: string): Promise<WatchProvidersResponse> => ask("watchProviders", title, { preferredRegion: country });
 export const getTitleDetails = (title: TitleRef): Promise<TitleDetailsResponse> => ask("details", title);
 export const getSimilarTitles = async (title: TitleRef): Promise<SimilarTitle[]> => (await ask<{ items?: SimilarTitle[] }>("similarTitles", title)).items ?? [];
+export const getTrailer = async (title: TitleRef): Promise<string | null> => trailerLinks((await ask<TrailerResponse>("trailer", title)).embedUrl)?.watch ?? null;
