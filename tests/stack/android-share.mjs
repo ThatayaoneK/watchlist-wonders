@@ -240,6 +240,7 @@ await step("The library opens without a connection, and a change is kept", async
   open();
   await search("own");
   await hold("My own film,");
+  await see("1 selected");
   await tap("Watched");
   await sleep(2_000);
   assert.notEqual((await titled("My own film")).library.mapValue.fields.state.stringValue, "watched");

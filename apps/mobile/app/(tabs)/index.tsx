@@ -55,7 +55,8 @@ export default function LibraryScreen() {
   const selection = useSelection();
   // While choosing, a tap adds or takes off. Otherwise it opens, and holding starts the choosing.
   const tile = (id: string) => selection.ids
-    ? { selected: selection.ids.has(id), onPress: () => selection.toggle(id) }
+    // Still needs a hold handler: without one, lifting the finger after the hold counts as a tap and takes the item off again.
+    ? { selected: selection.ids.has(id), onPress: () => selection.toggle(id), onLongPress: () => {} }
     : { onPress: () => open(id), onLongPress: () => selection.start(id) };
   const columns = width >= 600 ? 5 : 3;
   const cell = Math.floor((width - space.lg * 2 - GAP * (columns - 1)) / columns);
@@ -213,7 +214,7 @@ function Tile({ item, width, selected, onPress, onLongPress }: { item: Bookmark;
   const progress = episodeProgress(item);
   const detail = progress ? `Episode ${progress.watched} of ${progress.total}` : [unresolved ? PROVIDER_LABELS[item.provider] : TYPE_LABELS[item.type], !unresolved && item.release_year].filter(Boolean).join(" · ");
   return (
-    <Pressable accessibilityRole={selected === undefined ? "button" : "checkbox"} accessibilityState={selected === undefined ? undefined : { checked: selected }} accessibilityHint={onLongPress && "Hold to select"} onLongPress={onLongPress} delayLongPress={350} accessibilityLabel={[item.title, detail, STATUS_LABELS[item.status], unresolved && attention].filter(Boolean).join(", ")} onPress={onPress} style={({ pressed }) => [{ width, gap: 2 }, pressed && { opacity: 0.7 }]}>
+    <Pressable accessibilityRole={selected === undefined ? "button" : "checkbox"} accessibilityState={selected === undefined ? undefined : { checked: selected }} accessibilityHint={selected === undefined && onLongPress ? "Hold to select" : undefined} onLongPress={onLongPress} delayLongPress={350} accessibilityLabel={[item.title, detail, STATUS_LABELS[item.status], unresolved && attention].filter(Boolean).join(", ")} onPress={onPress} style={({ pressed }) => [{ width, gap: 2 }, pressed && { opacity: 0.7 }]}>
       <Cover url={item.poster_url} provider={item.provider} width={width} style={{ marginBottom: 6 }}>
         {unresolved && <View style={[styles.corner, { right: 6, backgroundColor: color.warning }]}><Feather name="help-circle" size={14} color="#000" /></View>}
         {!unresolved && coverUrl(item.poster_url) && <View style={styles.source}><ProviderBadge provider={item.provider} /></View>}
