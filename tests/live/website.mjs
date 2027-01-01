@@ -87,7 +87,9 @@ await temporaryPerson(async ({ email, password, library, exists }) => {
     const picture = await shown.getAttribute("src", { timeout: 30_000 }).catch(() => null);
     const there = async () => (await fetch(picture)).status;
     const before = picture && await there();
-    report(before === 200, `A profile picture is uploaded (file storage answered ${answers.join(", ") || "nothing"}; the picture ${before ?? "has no address"})`);
+    // Without billing the project has no file storage, so nobody can have a picture that stays behind.
+    if (!picture && answers.length && answers.every((answer) => answer.endsWith(" 404"))) console.log("NOTE  The live project has no file storage: pictures can't be uploaded, and none can stay behind");
+    else report(before === 200, `A profile picture is uploaded (file storage answered ${answers.join(", ") || "nothing"}; the picture ${before ?? "has no address"})`);
     await page.getByRole("button", { name: "Delete my account" }).click({ timeout: 15_000 });
     await page.getByLabel("Type DELETE to confirm").fill("DELETE");
     await page.getByRole("button", { name: "Delete everything" }).click();
