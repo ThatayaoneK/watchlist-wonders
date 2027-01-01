@@ -55,6 +55,11 @@ const Privacy = () => {
             To remove the connection to a social account, choose Disconnect in Settings or send UNLINK to
             the Watchmarks account. Items you saved stay until you delete them in your library.
           </p>
+          <p className="text-muted-foreground">
+            To delete your account, open Settings on the website or in the Android app and choose Delete my
+            account. This removes your library, collections, notes, ratings, reminders, files, connections and
+            sign-in right away. It can&apos;t be undone.
+          </p>
         </section>
 
         <section className="space-y-2">

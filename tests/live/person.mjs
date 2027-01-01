@@ -21,14 +21,15 @@ export async function temporaryPerson(run) {
       user_id: uid, title: "letterboxd.com", type: "movie", provider: "letterboxd", source_url: "https://letterboxd.com/film/parasite-2019/",
       status: "backlog", created_at: "2026-01-15T10:00:00.000Z", updated_at: "2026-01-15T10:00:00.000Z",
     });
-    await run({ ...person, library: async () => (await bookmarks.get()).docs.map((item) => ({ id: item.id, ...item.data() })) });
+    await run({ ...person, library: async () => (await bookmarks.get()).docs.map((item) => ({ id: item.id, ...item.data() })), exists: () => getAuth().getUser(uid).then(() => true, () => false) });
   } finally {
     for (const [name, field, value] of [["captureJobs", "uid", uid], ["bookmarkMigrationBackups", "sourcePath", bookmarks.doc("old").path]]) {
       await Promise.all((await db.collection(name).where(field, "==", value).get()).docs.map((item) => item.ref.delete()));
     }
     await db.doc(`captureQuotas/${uid}`).delete();
     await db.recursiveDelete(db.doc(`users/${uid}`));
-    await getAuth().deleteUser(uid);
+    // The website check deletes the account itself.
+    await getAuth().deleteUser(uid).catch((error) => { if (error.code !== "auth/user-not-found") throw error; });
   }
 }
 

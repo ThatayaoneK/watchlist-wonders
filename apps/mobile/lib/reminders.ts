@@ -75,3 +75,9 @@ export function matchAlarms(due: ReminderItem[], upcoming: ReminderItem[]): Prom
   queue = queue.then(() => match(due, upcoming)).catch((error) => console.warn("Reminders could not be set on this phone", error));
   return queue;
 }
+
+/** For a phone that no longer has an account. */
+export async function removeAlarms(): Promise<void> {
+  const all = await Notifications.getAllScheduledNotificationsAsync();
+  await Promise.all(all.filter((item) => item.identifier.startsWith(PREFIX)).map((item) => Notifications.cancelScheduledNotificationAsync(item.identifier)));
+}

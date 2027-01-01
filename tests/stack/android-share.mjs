@@ -251,6 +251,22 @@ await step("The change is sent after the app was closed and the connection is ba
   open();
   await until("the change", async () => (await titled("My own film")).library.mapValue.fields.state.stringValue === "watched", 60);
 });
+await step("Deleting the account removes the library and ends on the sign-in screen", async () => {
+  await tap("Settings");
+  await see("Daily digest");
+  // The button is under the digest, below what fits on a small screen.
+  await until("the button", () => nodes().find((node) => node.text.includes("Delete my account")) ?? (shell("input swipe 300 900 300 400 300"), null));
+  await tap("Delete my account");
+  await tap("Type DELETE to confirm");
+  shell("input text DELETE");
+  // The first Back closes only the keyboard.
+  shell("input keyevent KEYCODE_BACK");
+  await until("the last button", () => nodes().find((node) => node.text.includes("Delete everything")) ?? (shell("input swipe 300 900 300 400 300"), null));
+  await tap("Delete everything");
+  await see("Continue with Google", 120);
+  assert.equal((await list(`users/${uid}/bookmarks`)).length, 0);
+  assert.equal((await captures()).length, 0);
+});
 
 writeFileSync(`${OUT}/results.txt`, `${results.join("\n")}\n`);
 writeFileSync(`${OUT}/logcat.txt`, adb("logcat", "-d", "-t", "4000"));

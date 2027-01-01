@@ -45,6 +45,13 @@ export function removeCopies(owner: string): void {
   for (const name of COLLECTIONS) try { const file = fileFor(owner, name); if (file.exists) file.delete(); } catch (error) { console.warn("The copy on this phone could not be removed", error); }
 }
 
+/** After an account is deleted, nothing of it stays on this phone. */
+export async function forgetPerson(owner: string): Promise<void> {
+  removeCopies(owner);
+  const keys = await AsyncStorage.getAllKeys();
+  await AsyncStorage.multiRemove(keys.filter((key) => key.endsWith(`:${owner}`)));
+}
+
 export interface Watcher {
   onDocs: (docs: Docs) => void;
   /** False while what is shown comes from this phone. */

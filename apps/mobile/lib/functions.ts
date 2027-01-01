@@ -43,6 +43,9 @@ export const getSocialStatus = (): Promise<SocialStatusResponse> => call("getSoc
 export const createSocialLinkCode = (platform: SocialPlatform): Promise<SocialLinkCodeResponse> => call("createSocialLinkCode", { platform }, 20_000);
 export const disconnectSocialAccount = (platform: SocialPlatform): Promise<{ ok: true }> => call("disconnectSocialAccount", { platform }, 20_000);
 
+/** Deletes the library, the files and the sign-in. It cannot be undone. */
+export const deleteAccount = (): Promise<{ ok: true }> => call("deleteAccount", { confirm: "DELETE" }, 120_000);
+
 /** Only messages our own server wrote for people are shown; the rest are not helpful. */
 export function errorText(error: unknown, fallback = "That didn't work. Please try again."): string {
   const { code = "", message = "" } = (error ?? {}) as { code?: string; message?: string };

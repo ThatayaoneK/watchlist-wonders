@@ -5,6 +5,7 @@ import type { DigestPreferences } from "@watchmarks/shared/database";
 import { Bell } from "../../components/Bell";
 import { useDock } from "../../components/Dock";
 import { Button, Card, Chip, Glow, Message, ScreenHeader, Section, text } from "../../components/ui";
+import { DeleteAccount } from "../../components/DeleteAccount";
 import { SocialAccounts } from "../../components/SocialAccounts";
 import { forgetPushToken, loadDigest, registerForPush, saveDigest } from "../../lib/digest";
 import { auth } from "../../lib/firebase";
@@ -78,6 +79,7 @@ export default function SettingsScreen() {
           </Card>
         </Section>
         <Button icon="log-out" label="Sign out" busy={leaving} onPress={() => void leave()} />
+        <DeleteAccount />
       </ScrollView>
     </View>
   );
