@@ -17,9 +17,9 @@ export function watchCollections(onItems: (items: BookmarkCollection[]) => void,
   return watch("bookmarkCollections", query(mine("bookmarkCollections"), orderBy("created_at", "asc")), { onDocs: (docs) => onItems([...docs].map(([id, stored]) => ({ ...stored, id } as BookmarkCollection))), onError });
 }
 
-export function watchCaptures(onItems: (items: CaptureRecord[]) => void, onError: () => void): () => void {
-  return onSnapshot(query(mine("captures"), orderBy("createdAt", "desc"), limit(100)), (snapshot) => {
-    onItems(snapshot.docs.flatMap((item) => parseCaptureRecord(item.id, item.data()) ?? []));
+export function watchCaptures(onItems: (items: CaptureRecord[], live: boolean) => void, onError: () => void): () => void {
+  return onSnapshot(query(mine("captures"), orderBy("createdAt", "desc"), limit(100)), { includeMetadataChanges: true }, (snapshot) => {
+    onItems(snapshot.docs.flatMap((item) => parseCaptureRecord(item.id, item.data()) ?? []), !snapshot.metadata.fromCache);
   }, onError);
 }
 

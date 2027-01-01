@@ -135,6 +135,20 @@ await step("It is sent after the app was closed and the connection is back", asy
   open();
   assert.equal((await finished(at("offline"))).length, 1);
 });
+await step("A bookmark added without a connection says it will be saved later, and is, without reopening the app", async () => {
+  await tap("Add");
+  await tap("Paste a link or type a title");
+  online(false);
+  await see("You're offline", 60);
+  const before = (await captures()).length;
+  shell("input text 'Offline%sfilm'");
+  shell("input keyevent 66");
+  await see("Your bookmark will be saved when you're online");
+  await see("Don't save Offline film");
+  assert.equal((await captures()).length, before);
+  online(true);
+  await until("the item", async () => (await list(`users/${uid}/bookmarks`)).some((item) => item.media?.mapValue.fields.title.stringValue === "Offline film"), 90);
+});
 await step("Reopening the app does not repeat earlier shares", async () => {
   const before = (await captures()).length;
   shell("input keyevent KEYCODE_HOME");
@@ -144,7 +158,7 @@ await step("Reopening the app does not repeat earlier shares", async () => {
   assert.equal((await captures()).length, before);
 });
 
-for (const [tab, words] of [["Collections", "New collection name"], ["History", "Everything you shared or added"], ["Settings", "Daily digest"], ["Library", "Search your library"], ["Add", "Paste a link or type a title"]]) {
+for (const [tab, words] of [["Collections", "New collection name"], ["History", "Everything you shared or added"], ["Settings", "Offline saving"], ["Library", "Search your library"], ["Add", "Paste a link or type a title"]]) {
   await step(`The ${tab} button opens its screen`, async () => { await tap(tab); await see(words); });
 }
 
@@ -252,10 +266,42 @@ await step("The change is sent after the app was closed and the connection is ba
   open();
   await until("the change", async () => (await titled("My own film")).library.mapValue.fields.state.stringValue === "watched", 60);
 });
+const copies = () => shell(`su 0 ls /data/data/${APP}/files`).split(/\s+/).filter((name) => name.startsWith("library-")).length;
+await step("The library is only kept on the phone while that is switched on", async () => {
+  await until("the copies", () => copies() > 0);
+  await tap("Settings");
+  await tap("Offline saving");
+  await see("on this phone");
+  await tap("Keep my bookmarks on this phone");
+  // The words stand next to the switch, which has the same name.
+  await until("the copies to go", async () => {
+    if (!copies()) return true;
+    const last = nodes().filter((node) => node.text.includes("Keep my bookmarks on this phone")).at(-1);
+    if (last) shell(`input tap ${last.x} ${last.y}`);
+    await sleep(1_500);
+    return !copies();
+  });
+  await see("only opens with a connection");
+  const last = nodes().filter((node) => node.text.includes("Keep my bookmarks on this phone")).at(-1);
+  shell(`input tap ${last.x} ${last.y}`);
+  await until("the copies to return", () => copies() > 0);
+  shell("input keyevent KEYCODE_BACK");
+});
+await step("A profile picture can be chosen", async () => {
+  await tap("Profile,");
+  await see("Member since");
+  await tap("Add a picture");
+  const photo = await until("a picture in Android's chooser", () => nodes().find((node) => /^\s*(Photo|Image) taken/i.test(node.text)), 60);
+  shell(`input tap ${photo.x} ${photo.y}`);
+  await see("Change picture", 60);
+  const [kept] = await list(`users/${uid}/pictures`);
+  assert.match(kept.image.stringValue, /^data:image\/jpeg;base64,\/9j\//);
+  shell("input keyevent KEYCODE_BACK");
+});
 await step("Deleting the account removes the library and ends on the sign-in screen", async () => {
   await tap("Settings");
-  await see("Daily digest");
-  // The button is under the digest, below what fits on a small screen.
+  await see("Offline saving");
+  // It can be below what fits on a small screen.
   await until("the button", () => nodes().find((node) => node.text.includes("Delete my account")) ?? (shell("input swipe 300 900 300 400 300"), null));
   await tap("Delete my account");
   await tap("Type DELETE to confirm");
@@ -266,6 +312,7 @@ await step("Deleting the account removes the library and ends on the sign-in scr
   await tap("Delete everything");
   await see("Continue with Google", 120);
   assert.equal((await list(`users/${uid}/bookmarks`)).length, 0);
+  assert.equal((await list(`users/${uid}/pictures`)).length, 0);
   assert.equal((await captures()).length, 0);
 });
 

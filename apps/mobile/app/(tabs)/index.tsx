@@ -13,6 +13,7 @@ import { Cover, ProviderBadge } from "../../components/Cover";
 import { useDock } from "../../components/Dock";
 import { useLibrary } from "../../components/LibraryProvider";
 import { useSelection } from "../../components/Selection";
+import { Waiting } from "../../components/Waiting";
 import { Button, Chip, Field, Glow, IconButton, Message, text } from "../../components/ui";
 import { coverUrl, shortTitle } from "../../lib/cover";
 import { errorText, retryExtraction } from "../../lib/functions";
@@ -29,7 +30,7 @@ export default function LibraryScreen() {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const params = useLocalSearchParams<{ collection?: string; attention?: string }>();
-  const { items, hidden, collections, failed, offline, retry } = useLibrary();
+  const { items, hidden, collections, failed, offline, kept, retry } = useLibrary();
   const [search, setSearch] = useState("");
   // Keeps the result on screen after the last item was filled in.
   const [lookedUp, setLookedUp] = useState(false);
@@ -61,7 +62,7 @@ export default function LibraryScreen() {
   const columns = width >= 600 ? 5 : 3;
   const cell = Math.floor((width - space.lg * 2 - GAP * (columns - 1)) / columns);
 
-  if (failed && !items) return <Message icon="wifi-off" title="Couldn't load your library" detail="Check your connection and try again." action={{ label: "Try again", onPress: retry }} />;
+  if (failed && !items) return <Message icon="wifi-off" title="Couldn't load your library" detail={`Check your connection and try again.${kept === false ? " To see your bookmarks without one, turn on Offline saving in Settings." : ""}`} action={{ label: "Try again", onPress: retry }} />;
 
   return (
     <View style={styles.root}>
@@ -104,8 +105,9 @@ export default function LibraryScreen() {
           columnWrapperStyle={{ gap: GAP }}
           contentContainerStyle={[styles.list, { paddingBottom: dock + space.md }]}
           renderItem={({ item }) => <Tile item={item} width={cell} {...tile(item.id)} />}
-          ListHeaderComponent={bookmarks.length === 0 ? null : (
+          ListHeaderComponent={bookmarks.length === 0 ? <Waiting /> : (
             <View style={styles.lead}>
+              {browsing && <Waiting />}
               {browsing && next && <Featured pick={next} onPress={() => open(next.bookmark.id)} />}
               {browsing && next && <Button icon="moon" label="Help me pick something" onPress={() => router.push("/tonight")} />}
               {browsing && hidden.length > 0 && <HiddenItems items={hidden} />}

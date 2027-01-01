@@ -10,6 +10,7 @@ import ShareInbox from "../modules/share-inbox";
 import { CaptureInbox, type InboxEntry } from "../lib/captureInbox";
 import { auth, db } from "../lib/firebase";
 import { captureBookmark } from "../lib/functions";
+import { useOnline } from "../lib/online";
 
 export interface TrackedCapture { id: string; label: string; status: CaptureRecordStatus; bookmarkId: string | null }
 
@@ -21,12 +22,16 @@ interface Captures {
   resend: (request: CaptureBookmarkRequest) => Promise<void>;
   retryNow: () => void;
   dismiss: (id: string) => void;
+  /** The newest waiting save the person was told about. Shared by all screens, so that none says it again. */
+  told: string | null;
+  setTold: (id: string | null) => void;
 }
 const CaptureContext = createContext<Captures | null>(null);
 
 export function CaptureProvider({ uid, children }: { uid: string; children: ReactNode }) {
   const [waiting, setWaiting] = useState<InboxEntry[]>([]);
   const [recent, setRecent] = useState<TrackedCapture[]>([]);
+  const [told, setTold] = useState<string | null>(null);
   const watchers = useRef(new Map<string, () => void>());
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -79,10 +84,18 @@ export function CaptureProvider({ uid, children }: { uid: string; children: Reac
     };
   }, [run]);
 
+  // The moment the connection is back, and not only when the next try is due.
+  const online = useOnline();
+  const wasOnline = useRef(online);
+  useEffect(() => {
+    if (online && !wasOnline.current) void run(true);
+    wasOnline.current = online;
+  }, [online, run]);
+
   const value = useMemo<Captures>(() => {
     const add = async (request: CaptureBookmarkRequest) => { await inbox.add(request); void run(); };
     return {
-      waiting, recent,
+      waiting, recent, told, setTold,
       save: async (input, collectionId) => {
         const text = input.trim();
         const url = extractSharedUrl(null, text) ?? undefined;
@@ -102,7 +115,7 @@ export function CaptureProvider({ uid, children }: { uid: string; children: Reac
         setRecent((items) => items.filter((item) => item.id !== id));
       },
     };
-  }, [waiting, recent, inbox, run]);
+  }, [waiting, recent, told, inbox, run]);
 
   return <CaptureContext.Provider value={value}>{children}</CaptureContext.Provider>;
 }

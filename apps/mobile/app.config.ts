@@ -28,7 +28,7 @@ const config: ExpoConfig = {
     // A watch reminder should go off at the minute the person chose. Google Play asks why an app uses this.
     permissions: ["android.permission.SCHEDULE_EXACT_ALARM", "android.permission.USE_EXACT_ALARM"],
     // The project template asks for these, but nothing in the app uses them.
-    blockedPermissions: ["READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE", "SYSTEM_ALERT_WINDOW"].map((name) => `android.permission.${name}`),
+    blockedPermissions: ["READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE", "SYSTEM_ALERT_WINDOW", "CAMERA"].map((name) => `android.permission.${name}`),
     // Only needed for push notifications. Everything else works without it.
     ...(googleServicesFile ? { googleServicesFile } : {}),
   },

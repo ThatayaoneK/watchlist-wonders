@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import Feather from "@expo/vector-icons/Feather";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CAPTURE_STATUS_LABELS } from "@watchmarks/shared/capture";
@@ -7,19 +8,29 @@ import { useCaptures, type TrackedCapture } from "./CaptureProvider";
 import { useLibrary } from "./LibraryProvider";
 import { useReminders } from "./ReminderProvider";
 import { Button, text } from "./ui";
+import { notSavedYet, savedWhenOnline, useOnline } from "../lib/online";
 import { color, space } from "../lib/theme";
 
 const QUIET_AFTER_MS = 8_000;
 
 /** Says what happened to the latest shares, on whichever screen the person is. */
 export function CaptureNotices({ floating = false }: { floating?: boolean }) {
-  const { waiting, recent, retryNow, dismiss } = useCaptures();
+  const { waiting, recent, retryNow, dismiss, told, setTold } = useCaptures();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const rejected = waiting.filter((entry) => entry.state === "rejected");
   const queued = waiting.filter((entry) => entry.state === "waiting");
   const delayed = queued.filter((entry) => entry.attempts > 0);
-  if (!waiting.length && !recent.length) return null;
+  const online = useOnline();
+  // Without a connection this only confirms the save. The library keeps listing what is waiting.
+  const newest = queued.at(-1)?.id ?? null;
+  useEffect(() => {
+    if (online || !newest) return;
+    const timer = setTimeout(() => setTold(newest), QUIET_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [online, newest, setTold]);
+  const queue = queued.length > 0 && (online || told !== newest);
+  if (!rejected.length && !queue && !recent.length) return null;
 
   return (
     <View style={floating ? styles.floating : [styles.dock, { paddingBottom: insets.bottom + space.sm }]} accessibilityLiveRegion="polite">
@@ -37,14 +48,14 @@ export function CaptureNotices({ floating = false }: { floating?: boolean }) {
           <Button kind="quiet" label="Dismiss" onPress={() => dismiss(entry.id)} />
         </View>
       ))}
-      {queued.length > 0 && (
+      {queue && (
         <View style={styles.card}>
-          {!delayed.length && <ActivityIndicator color={color.primary} />}
+          {online ? !delayed.length && <ActivityIndicator color={color.primary} /> : <Feather name="wifi-off" size={18} color={color.gold} />}
           <View style={styles.words}>
-            <Text style={text.item}>{delayed.length ? "Not saved yet:" : "Saving"} {queued.length} {queued.length === 1 ? "item" : "items"}</Text>
-            {delayed[0] && <Text style={text.muted}>{delayed[0].message} It is safe on this phone.</Text>}
+            <Text style={text.item}>{!online ? savedWhenOnline(queued.length) : delayed.length ? notSavedYet(queued.length) : queued.length === 1 ? "Saving your bookmark" : `Saving ${queued.length} bookmarks`}</Text>
+            {(!online || delayed[0]) && <Text style={text.muted}>{online ? `${delayed[0].message} ` : ""}It is safe on this phone.</Text>}
           </View>
-          {delayed.length > 0 && <Button kind="quiet" label="Try now" onPress={retryNow} />}
+          {!online ? <Button kind="quiet" label="OK" onPress={() => setTold(newest)} /> : delayed.length > 0 && <Button kind="quiet" label="Try now" onPress={retryNow} />}
         </View>
       )}
     </View>
