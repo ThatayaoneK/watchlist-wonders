@@ -81,7 +81,7 @@ await temporaryPerson(async ({ email, password, library, exists }) => {
     await page.getByRole("button", { name: "Change avatar" }).waitFor({ timeout: 20_000 });
     const answers = [];
     page.on("response", (response) => { if (response.url().includes("firebasestorage")) answers.push(`${response.request().method()} ${response.status()}`); });
-    await page.locator("main input[type=file][accept='image/*']").setInputFiles({ name: "me.png", mimeType: "image/png", buffer: await page.screenshot({ clip: { x: 0, y: 0, width: 64, height: 64 } }) });
+    await page.locator("input[type=file][accept='image/*']").setInputFiles({ name: "me.png", mimeType: "image/png", buffer: await page.screenshot({ clip: { x: 0, y: 0, width: 64, height: 64 } }) });
     const shown = page.getByRole("img", { name: "Profile" });
     // The address holds its own key, so it works for as long as the file is there.
     const picture = await shown.getAttribute("src", { timeout: 30_000 }).catch(() => null);
