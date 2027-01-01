@@ -4,6 +4,7 @@ import Feather from "@expo/vector-icons/Feather";
 import { useRouter } from "expo-router";
 import type { Bookmark, BookmarkCollection } from "@watchmarks/shared/database";
 import { Cover } from "../../components/Cover";
+import { useDock } from "../../components/Dock";
 import { useLibrary } from "../../components/LibraryProvider";
 import { Button, Card, Field, Glow, IconButton, Message, ScreenHeader, text } from "../../components/ui";
 import { errorText } from "../../lib/functions";
@@ -12,6 +13,7 @@ import { coverUrl } from "../../lib/cover";
 import { color, space } from "../../lib/theme";
 
 export default function CollectionsScreen() {
+  const dock = useDock();
   const router = useRouter();
   const { items, collections } = useLibrary();
   const [name, setName] = useState("");
@@ -35,7 +37,7 @@ export default function CollectionsScreen() {
         data={collections}
         keyExtractor={(item) => item.id}
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, { paddingBottom: dock + space.md }]}
         ListHeaderComponent={
           <View style={styles.block}>
             <View style={styles.create}>
@@ -83,7 +85,7 @@ function Folder({ item, contents, onOpen, onRename, onDelete }: { item: Bookmark
 }
 
 const styles = StyleSheet.create({
-  content: { paddingHorizontal: space.lg, paddingBottom: space.xl, gap: space.lg, flexGrow: 1 },
+  content: { paddingHorizontal: space.lg, gap: space.lg, flexGrow: 1 },
   block: { gap: space.sm },
   create: { flexDirection: "row", gap: space.sm },
   row: { flexDirection: "row", gap: space.sm, flexWrap: "wrap" },

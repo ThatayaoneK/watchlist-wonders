@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { signOut } from "firebase/auth";
 import type { DigestPreferences } from "@watchmarks/shared/database";
+import { useDock } from "../../components/Dock";
 import { Button, Card, Chip, Glow, Message, ScreenHeader, Section, text } from "../../components/ui";
 import { SocialAccounts } from "../../components/SocialAccounts";
 import { forgetPushToken, loadDigest, registerForPush, saveDigest } from "../../lib/digest";
@@ -12,6 +13,7 @@ import { color, font, space } from "../../lib/theme";
 const hourLabel = (hour: number) => new Date(2000, 0, 1, hour).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
 export default function SettingsScreen() {
+  const dock = useDock();
   const [digest, setDigest] = useState<DigestPreferences | null>(null);
   const [failed, setFailed] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -44,7 +46,7 @@ export default function SettingsScreen() {
     <View style={{ flex: 1 }}>
       <Glow />
       <ScreenHeader title="Settings" />
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: dock + space.md }]}>
         <Card style={styles.profile}>
           <View style={styles.avatar}><Text style={styles.initial}>{(auth.currentUser?.email ?? "W").slice(0, 1).toUpperCase()}</Text></View>
           <View style={{ flex: 1 }}><Text style={text.muted}>Signed in as</Text><Text style={text.item} numberOfLines={1}>{auth.currentUser?.email}</Text></View>
@@ -87,7 +89,7 @@ function Row({ label, value, onChange }: { label: string; value: boolean; onChan
 }
 
 const styles = StyleSheet.create({
-  content: { paddingHorizontal: space.lg, paddingBottom: space.xl, gap: space.xl },
+  content: { paddingHorizontal: space.lg, gap: space.xl },
   profile: { flexDirection: "row", alignItems: "center" },
   avatar: { width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", backgroundColor: color.primary },
   initial: { color: "#fff", fontSize: 20, fontFamily: font.black },

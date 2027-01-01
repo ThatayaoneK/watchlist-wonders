@@ -54,7 +54,7 @@ export default function RootLayout() {
                   <Stack.Screen name="capture/[status]" options={{ title: "Which title is this?" }} />
                 </Stack>
               </View>
-              {!inTabs && <CaptureNotices atBottom />}
+              {!inTabs && <CaptureNotices />}
             </CaptureProvider>
           </LibraryProvider>
         ) : <AuthGate />}
