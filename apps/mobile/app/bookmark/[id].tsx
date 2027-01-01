@@ -7,9 +7,11 @@ import { bookmarkGenres, isUnresolvedBookmark } from "@watchmarks/shared/library
 import { Cover, ProviderBadge, tint } from "../../components/Cover";
 import { useLibrary } from "../../components/LibraryProvider";
 import { useReminders } from "../../components/ReminderProvider";
+import { CastAndSimilar, Stars, WhereToWatch } from "../../components/TitleFacts";
 import { Button, Card, Chip, Field, Message, Section, text, type IconName } from "../../components/ui";
 import { coverUrl, shortTitle } from "../../lib/cover";
 import { remindAt, reminderLabel } from "@watchmarks/shared/reminders";
+import { titleRef } from "@watchmarks/shared/watch";
 import { errorText } from "../../lib/functions";
 import { PROVIDER_LABELS, STATUS_LABELS, TYPE_LABELS } from "../../lib/labels";
 import { createCollection, deleteBookmark, updateBookmark, updateStatus } from "../../lib/library";
@@ -50,6 +52,7 @@ export default function BookmarkScreen() {
     { text: "Delete", style: "destructive", onPress: () => { change(deleteBookmark(bookmark.id)); router.dismissTo("/"); } },
   ]);
 
+  const title = titleRef(bookmark);
   const reminder = forBookmark(bookmark.id);
   const match = () => router.push(`/capture/change?bookmarkId=${bookmark.id}`);
 
@@ -73,8 +76,10 @@ export default function BookmarkScreen() {
 
       <View style={{ gap: space.sm }}>
         {!matched && <Button kind="primary" icon="search" label="Find the title" onPress={match} />}
-        {hasSource && <Button kind={matched ? "primary" : "secondary"} icon="external-link" label="Open the original" onPress={() => change(Linking.openURL(bookmark.source_url!))} />}
+        {hasSource && <Button icon="external-link" label="Open the original" onPress={() => change(Linking.openURL(bookmark.source_url!))} />}
       </View>
+
+      {title && <WhereToWatch bookmark={bookmark} title={title} />}
 
       <Section title="Status">
         <View style={styles.wrap}>{STATUSES.map(([status, icon]) => <Chip key={status} icon={icon} label={STATUS_LABELS[status]} selected={bookmark.status === status || (status === "backlog" && bookmark.status === "scheduled")} onPress={() => change(updateStatus(item, status))} />)}</View>
@@ -87,6 +92,8 @@ export default function BookmarkScreen() {
           {reminder && <Button style={{ flex: 1 }} label="Remove" onPress={() => change(removeReminder(bookmark.id))} />}
         </View>
       </Section>
+
+      <Section title="My rating"><Stars value={bookmark.user_rating ?? null} onChange={(user_rating) => change(updateBookmark(item, { user_rating }))} /></Section>
 
       <Section title="Collections">
         <View style={styles.wrap}>
@@ -117,6 +124,8 @@ export default function BookmarkScreen() {
           </>
         )}
       </Section>
+
+      {title && <CastAndSimilar title={title} />}
 
       {hasSource && (
         <Section title="Saved from">

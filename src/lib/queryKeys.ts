@@ -9,9 +9,6 @@ export const queryKeys = {
   collections: ["collections"] as const,
   captures: ["captures"] as const,
   social: ["social"] as const,
-  tonight: {
-    candidates: ["tonight", "candidates"] as const,
-  },
   profile: {
     current: ["profile", "current"] as const,
   },

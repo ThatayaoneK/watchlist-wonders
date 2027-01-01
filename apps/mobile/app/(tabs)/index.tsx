@@ -6,14 +6,16 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Bookmark } from "@watchmarks/shared/database";
 import { browseLibrary, canLookUp, isUnresolvedBookmark, LIBRARY_SORTS, lookUpAll, lookupSummary, type LibraryFilters, type LibrarySort } from "@watchmarks/shared/library";
+import { watchNext, type Pick } from "@watchmarks/shared/picks";
 import { Bell } from "../../components/Bell";
 import { Cover, ProviderBadge } from "../../components/Cover";
 import { useDock } from "../../components/Dock";
 import { useLibrary } from "../../components/LibraryProvider";
 import { Button, Chip, Field, Glow, IconButton, Message, text } from "../../components/ui";
-import { coverUrl, shortTitle, watchNext } from "../../lib/cover";
+import { coverUrl, shortTitle } from "../../lib/cover";
 import { errorText, retryExtraction } from "../../lib/functions";
 import { PROVIDER_LABELS, STATUS_LABELS, TYPE_LABELS } from "../../lib/labels";
+import { updateBookmark, type StoredBookmark } from "../../lib/library";
 import { color, font, radius, space } from "../../lib/theme";
 
 const present = <T extends string>(items: Bookmark[], pick: (item: Bookmark) => T): T[] => [...new Set(items.map(pick))].sort();
@@ -25,7 +27,7 @@ export default function LibraryScreen() {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const params = useLocalSearchParams<{ collection?: string; attention?: string }>();
-  const { items, collections, failed, retry } = useLibrary();
+  const { items, hidden, collections, failed, retry } = useLibrary();
   const [search, setSearch] = useState("");
   // Keeps the result on screen after the last item was filled in.
   const [lookedUp, setLookedUp] = useState(false);
@@ -40,7 +42,7 @@ export default function LibraryScreen() {
   const active = useMemo(() => ({ ...filters, collection: params.collection }), [filters, params.collection]);
   const shown = useMemo(() => browseLibrary(bookmarks, search, active, sort), [bookmarks, search, active, sort]);
   const unresolved = useMemo(() => bookmarks.filter(isUnresolvedBookmark).length, [bookmarks]);
-  const next = useMemo(() => watchNext(bookmarks, isUnresolvedBookmark), [bookmarks]);
+  const next = useMemo(() => watchNext(bookmarks, new Date(), (item) => Boolean(coverUrl(item.backdrop_url) || coverUrl(item.poster_url))), [bookmarks]);
   const watching = useMemo(() => bookmarks.filter((item) => item.status === "watching" || item.queue_status === "in_progress"), [bookmarks]);
   const collectionName = params.collection === "none" ? "Not in a collection" : collections.find((item) => item.id === params.collection)?.name;
   const filterCount = Object.values(filters).filter(Boolean).length;
@@ -94,7 +96,9 @@ export default function LibraryScreen() {
           renderItem={({ item }) => <Tile item={item} width={cell} onPress={() => open(item.id)} />}
           ListHeaderComponent={bookmarks.length === 0 ? null : (
             <View style={styles.lead}>
-              {browsing && next && <Featured item={next} onPress={() => open(next.id)} />}
+              {browsing && next && <Featured pick={next} onPress={() => open(next.bookmark.id)} />}
+              {browsing && next && <Button icon="moon" label="Help me pick something" onPress={() => router.push("/tonight")} />}
+              {browsing && hidden.length > 0 && <HiddenItems items={hidden} />}
               {browsing && unresolved > 0 && (
                 <Pressable accessibilityRole="button" onPress={() => toggle("attention", "yes")} style={({ pressed }) => [styles.attention, pressed && { opacity: 0.7 }]}>
                   <View style={styles.attentionIcon}><Feather name="help-circle" size={20} color={color.gold} /></View>
@@ -155,11 +159,26 @@ function FindDetails({ bookmarks, onStart }: { bookmarks: Bookmark[]; onStart: (
   );
 }
 
-function Featured({ item, onPress }: { item: Bookmark; onPress: () => void }) {
+/** The vault is switched off, so what is in it can only be seen after it is taken out. */
+function HiddenItems({ items }: { items: StoredBookmark[] }) {
+  const [message, setMessage] = useState("Tap to show them in your library.");
+  const show = () => { Promise.all(items.map((item) => updateBookmark(item, { is_vaulted: false }))).catch((error) => setMessage(errorText(error, "That change could not be saved."))); };
+  return (
+    <Pressable accessibilityRole="button" onPress={show} style={({ pressed }) => [styles.attention, pressed && { opacity: 0.7 }]}>
+      <View style={styles.attentionIcon}><Feather name="eye-off" size={18} color={color.gold} /></View>
+      <View style={{ flex: 1 }}>
+        <Text style={text.item}>{items.length === 1 ? "1 item is" : `${items.length} items are`} hidden in the vault</Text>
+        <Text accessibilityLiveRegion="polite" style={text.muted}>{message}</Text>
+      </View>
+    </Pressable>
+  );
+}
+
+function Featured({ pick: { bookmark: item, reason }, onPress }: { pick: Pick; onPress: () => void }) {
   const wide = coverUrl(item.backdrop_url);
   const picture = wide ?? coverUrl(item.poster_url);
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={`Watch this next: ${item.title}`} onPress={onPress} style={({ pressed }) => [styles.featured, pressed && { opacity: 0.85 }]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={`Watch this next: ${item.title}. ${reason}`} onPress={onPress} style={({ pressed }) => [styles.featured, pressed && { opacity: 0.85 }]}>
       {picture && <Image source={{ uri: picture }} style={StyleSheet.absoluteFill} resizeMode="cover" blurRadius={wide ? 0 : 12} accessibilityIgnoresInvertColors />}
       <LinearGradient colors={["rgba(20,20,20,0.05)", "rgba(20,20,20,0.55)", "rgba(20,20,20,0.96)"]} style={StyleSheet.absoluteFill} />
       <View style={styles.featuredRow}>
@@ -167,6 +186,7 @@ function Featured({ item, onPress }: { item: Bookmark; onPress: () => void }) {
           <View style={styles.next}><Text style={styles.nextText}>Watch this next</Text></View>
           <Text style={text.title} numberOfLines={2}>{shortTitle(item.title)}</Text>
           <Text style={[text.muted, { color: "rgba(255,255,255,0.8)" }]}>{[TYPE_LABELS[item.type], item.release_year, item.runtime_minutes && `${item.runtime_minutes} min`].filter(Boolean).join(" · ")}</Text>
+          <Text style={[text.muted, { color: color.gold }]} numberOfLines={1}>{reason}</Text>
         </View>
         {!wide && <Cover url={item.poster_url} provider={item.provider} width={84} />}
       </View>

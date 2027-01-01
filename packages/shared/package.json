@@ -90,6 +90,16 @@
       "types": "./dist/types/reminders.d.ts",
       "import": "./dist/esm/reminders.js",
       "require": "./dist/cjs/reminders.js"
+    },
+    "./picks": {
+      "types": "./dist/types/picks.d.ts",
+      "import": "./dist/esm/picks.js",
+      "require": "./dist/cjs/picks.js"
+    },
+    "./watch": {
+      "types": "./dist/types/watch.d.ts",
+      "import": "./dist/esm/watch.js",
+      "require": "./dist/cjs/watch.js"
     }
   },
   "dependencies": {

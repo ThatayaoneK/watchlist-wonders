@@ -18,10 +18,9 @@ function uid(): string {
 }
 const mine = (name: string) => collection(db, "users", uid(), name);
 
-/** Vaulted items are only shown on the web, where the vault can be locked. */
 export function watchBookmarks(onItems: (items: StoredBookmark[]) => void, onError: () => void): () => void {
   return onSnapshot(mine("bookmarks"), (snapshot) => {
-    onItems(snapshot.docs.map((item) => ({ stored: item.data(), bookmark: normalizeBookmark(item.id, item.data()) })).filter((item) => !item.bookmark.is_vaulted));
+    onItems(snapshot.docs.map((item) => ({ stored: item.data(), bookmark: normalizeBookmark(item.id, item.data()) })));
   }, onError);
 }
 

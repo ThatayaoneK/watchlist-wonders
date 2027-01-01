@@ -1,7 +1,8 @@
 import { httpsCallable } from "firebase/functions";
+import type { SimilarTitle, TitleDetailsResponse, TmdbMediaType, WatchProvidersResponse } from "@watchmarks/shared/watch";
 import { fbFunctions } from "@/lib/firebase";
 
-type TmdbMediaType = "movie" | "tv";
+export type { WatchProvidersResponse };
 
 interface TmdbProxyPayload {
   action: "searchId" | "watchProviders" | "similarTitles" | "details" | "trailer";
@@ -16,39 +17,8 @@ interface SearchIdResponse {
   tmdbId: number | null;
 }
 
-export interface ProxyWatchProvider {
-  provider_id: number;
-  provider_name: string;
-  logo_path: string | null;
-  logoUrl: string | null;
-}
-
-export interface WatchProvidersResponse {
-  flatrate: ProxyWatchProvider[];
-  rent: ProxyWatchProvider[];
-  buy: ProxyWatchProvider[];
-  link?: string;
-  resolvedRegion?: string;
-}
-
-export interface SimilarTitleResponseItem {
-  id: number;
-  title: string;
-  poster_path: string | null;
-  posterUrl: string | null;
-  release_year: number | null;
-  vote_average: number;
-  media_type: TmdbMediaType;
-}
-
 interface SimilarTitlesResponse {
-  items: SimilarTitleResponseItem[];
-}
-
-export interface TmdbDetailsResponse {
-  genres: { id: number; name: string }[];
-  cast: { name: string; character: string; profileUrl: string | null }[];
-  director: string | null;
+  items: SimilarTitle[];
 }
 
 interface TrailerResponse {
@@ -92,7 +62,7 @@ export async function fetchWatchProvidersViaProxy(
 export async function fetchSimilarTitlesViaProxy(
   tmdbId: number | string,
   mediaType: TmdbMediaType,
-): Promise<SimilarTitleResponseItem[]> {
+): Promise<SimilarTitle[]> {
   const data = await callTmdbProxy<SimilarTitlesResponse>({
     action: "similarTitles",
     tmdbId,
@@ -104,8 +74,8 @@ export async function fetchSimilarTitlesViaProxy(
 export async function fetchTmdbDetailsViaProxy(
   tmdbId: number | string,
   mediaType: TmdbMediaType,
-): Promise<TmdbDetailsResponse> {
-  return callTmdbProxy<TmdbDetailsResponse>({
+): Promise<TitleDetailsResponse> {
+  return callTmdbProxy<TitleDetailsResponse>({
     action: "details",
     tmdbId,
     mediaType,

@@ -143,6 +143,11 @@ export function browseLibrary(bookmarks: Bookmark[], query: string, filters: Lib
     .map(({ bookmark }) => bookmark);
 }
 
+/** Leaves out "• Instagram reel" and the like, because the card already shows where an item is from. */
+export function shortTitle(title: string): string {
+  return title.replace(/\s*[•·|]\s*(Instagram|Facebook|TikTok|YouTube)( (reel|post|photo|video|short)s?)?\s*$/i, "").trim() || title;
+}
+
 export const COLLECTION_NAME_MAX = 40;
 
 export function cleanCollectionName(name: string): string {
