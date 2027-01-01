@@ -34,7 +34,7 @@ export function ReminderPicker({ value, onChange }: { value: Date | null; onChan
         {Platform.OS === "android" && <Chip icon="clock" label="Pick a time" selected={custom} onPress={() => void choose()} />}
       </View>
       {late ? <Text accessibilityLiveRegion="polite" style={text.error}>That time has passed. Choose a later one.</Text>
-        : value && <Text style={text.muted}>Your phone reminds you {reminderLabel(value, now)}.</Text>}
+        : value && <Text style={text.muted}>Your phone will remind you: {reminderLabel(value, now)}</Text>}
     </View>
   );
 }

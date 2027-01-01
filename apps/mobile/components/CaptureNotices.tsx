@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CAPTURE_STATUS_LABELS } from "@watchmarks/shared/capture";
@@ -67,12 +67,12 @@ function Capture({ item, onOpen, onRemind, onDismiss }: { item: TrackedCapture; 
   return (
     <View style={styles.card}>
       {item.status === "processing" && <ActivityIndicator color={color.primary} />}
-      <View style={styles.words}>
+      <Pressable accessibilityRole="button" disabled={item.status === "processing"} onPress={onOpen} style={styles.words}>
         <Text style={text.item} numberOfLines={1}>{title}</Text>
         <Text style={item.status === "failed" ? text.error : settled ? text.success : text.muted}>
           {item.status === "processing" ? "Looking up the title. You can leave this screen." : CAPTURE_STATUS_LABELS[item.status]}
         </Text>
-      </View>
+      </Pressable>
       {item.status === "processing"
         ? <Button kind="quiet" label="Hide" onPress={onDismiss} />
         : offerReminder ? <Button kind="quiet" icon="bell" label="Remind me" onPress={onRemind} />
