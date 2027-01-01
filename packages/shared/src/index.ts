@@ -10,3 +10,5 @@ export * from "./library";
 export * from "./database";
 export { normalizeBookmark } from "./bookmarkNormalizer";
 export * from "./reminders";
+export * from "./picks";
+export * from "./watch";

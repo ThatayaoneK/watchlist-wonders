@@ -53,17 +53,11 @@ import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { bookmarkService } from "@/services/bookmarks";
 import { attachmentService } from "@/services/attachments";
 import { useToast } from "@/hooks/use-toast";
-import { getPreferredRegionFromBrowser } from "@/lib/localeRegion";
 import { formatRuntime, getMoodEmoji } from "@/lib/utils";
-import {
-  buildAvailabilityFromWatchProviders,
-  buildFallbackSearchUrls,
-  DEFAULT_WATCH_REGION,
-  getAvailabilityFromBookmark,
-  isAvailabilityFresh,
-  resolveAndFetchAvailability,
-  type BookmarkAvailability,
-} from "@/services/watchAvailability";
+import { FEATURES } from "@/config/features";
+import { useWatchCountry } from "@/hooks/useWatchCountry";
+import { WhereToWatch } from "@/components/detail/WhereToWatch";
+import { watchOptions } from "@watchmarks/shared/watch";
 import { OrganizeCard } from "@/components/detail/OrganizeCard";
 import { TitleMatchDialog } from "@/components/detail/TitleMatchDialog";
 import type { Bookmark } from "@/types/database";
@@ -111,7 +105,6 @@ const BookmarkDetail = () => {
   const [deletingAttachmentId, setDeletingAttachmentId] = useState<string | null>(null);
   const [watchDialogOpen, setWatchDialogOpen] = useState(false);
   const [resolutionPickerOpen, setResolutionPickerOpen] = useState(false);
-  const [isOpeningWatch, setIsOpeningWatch] = useState(false);
   const [activeTab, setActiveTab] = useState<Tab>("overview");
   const location = useLocation();
   const [reminderOpen, setReminderOpen] = useState(() => Boolean((location.state as { offerReminder?: boolean } | null)?.offerReminder));
@@ -300,37 +293,18 @@ const BookmarkDetail = () => {
   const storedOverview = bookmark?.metadata?.overview as string | undefined;
   // An item that is still unidentified must not show the cast of a guessed title.
   const isUnidentified = ["unresolved", "needs_selection"].includes(String(bookmark?.metadata?.resolution_status));
-  const { data: resolvedTmdbId } = useTmdbSearch(
-    !tmdbId && !isUnidentified ? bookmark?.title : null,
+  const { data: resolvedTmdbId, isLoading: isSearchingTitle } = useTmdbSearch(
+    !tmdbId && !isUnidentified && bookmark && ["movie", "series", "episode", "doc"].includes(bookmark.type) ? bookmark.title : null,
     bookmark?.type || "movie",
     storedOverview,
   );
   const effectiveTmdbId = tmdbId ?? resolvedTmdbId ?? undefined;
 
-  const preferredRegion = getPreferredRegionFromBrowser() ?? DEFAULT_WATCH_REGION;
-  const cachedAvailability = getAvailabilityFromBookmark(bookmark);
-  const hasFreshCache = isAvailabilityFresh(cachedAvailability, preferredRegion);
-  const shouldRefreshProviders = Boolean(effectiveTmdbId) && !hasFreshCache;
-  const { data: watchProviders } = useWatchProviders(
-    shouldRefreshProviders ? effectiveTmdbId : undefined,
-    bookmark?.type || "movie",
-    preferredRegion,
-  );
-  const [watchSessionAvailability, setWatchSessionAvailability] = useState<BookmarkAvailability | null>(null);
-  useEffect(() => { setWatchSessionAvailability(null); }, [bookmark?.id]);
+  const [country, setCountry] = useWatchCountry();
+  const watchProviders = useWatchProviders(effectiveTmdbId, bookmark?.type || "movie", country);
+  const watch = watchProviders.data && bookmark ? watchOptions(watchProviders.data, bookmark.title, country) : null;
 
-  const currentAvailability = watchSessionAvailability
-    ?? (watchProviders && bookmark
-      ? buildAvailabilityFromWatchProviders(
-          { title: bookmark.title, type: bookmark.type, provider: bookmark.provider, metadata: bookmark.metadata },
-          watchProviders,
-          preferredRegion,
-          typeof effectiveTmdbId === "number" ? effectiveTmdbId : null,
-        )
-      : null)
-    ?? cachedAvailability;
-
-  const { data: similarTitles = [] } = useSimilarTitles(effectiveTmdbId, bookmark?.type || "movie");
+  const { data: similarTitles = [], isLoading: isLoadingSimilar } = useSimilarTitles(effectiveTmdbId, bookmark?.type || "movie");
   const { data: tmdbDetails } = useTmdbDetails(effectiveTmdbId, bookmark?.type || "movie");
 
   const { data: allBookmarks = [] } = useQuery({
@@ -388,11 +362,6 @@ const BookmarkDetail = () => {
     bookmark.metadata?.resolution_status === "needs_selection" ||
     (bookmark.metadata?.resolution_requires_selection === true && !bookmark.canonical_entity);
 
-  const availableNowProviders = currentAvailability?.providers.filter((p) => p.type === "subscription") ?? [];
-  const rentOrBuyProviders = currentAvailability?.providers.filter((p) => p.type !== "subscription") ?? [];
-  const fallbackSearch = buildFallbackSearchUrls(bookmark.title);
-  const noTmdbMatch = currentAvailability?.status === "no_tmdb_match" || (!effectiveTmdbId && resolvedTmdbId === null);
-
   const openSafeLink = (url: string) => {
     if (!isSafeUrl(url)) return;
     window.open(url, "_blank", "noopener,noreferrer");
@@ -418,47 +387,19 @@ const BookmarkDetail = () => {
     }
   };
 
-  const persistAvailability = async (availability: BookmarkAvailability, resolvedId?: number | null) => {
-    const nextMetadata = {
-      ...(bookmark.metadata || {}),
-      availability,
-      ...(resolvedId && !bookmark.metadata?.tmdb_id && !bookmark.metadata?.tmdbId ? { tmdb_id: resolvedId } : {}),
-    };
-    try {
-      await bookmarkService.updateBookmark(bookmark.id, { metadata: nextMetadata, availability });
-      queryClient.invalidateQueries({ queryKey: ["bookmark", id] });
-    } catch (error) {
-      console.error("Failed to persist availability metadata", { bookmarkId: bookmark.id, availability, error });
-      // non-blocking cache write - don't block user flow
-    }
-  };
-
   const reminder = forBookmark(bookmark.id);
-  const openWatchFlow = async () => {
-    setIsOpeningWatch(true);
-    try {
-      let availability = currentAvailability;
-      if (!availability || !isAvailabilityFresh(availability, preferredRegion)) {
-        const resolved = await resolveAndFetchAvailability(
-          { title: bookmark.title, type: bookmark.type, provider: bookmark.provider, metadata: bookmark.metadata },
-          preferredRegion,
-        );
-        availability = resolved.availability;
-        setWatchSessionAvailability(availability);
-        await persistAvailability(availability, resolved.tmdbId);
-      }
-      if (availability && availability.providers.length === 1) {
-        openSafeLink(availability.providers[0].url);
-        return;
-      }
-      setWatchDialogOpen(true);
-    } catch {
-      toast({ title: "Could not load watch options", description: "Use Search elsewhere while we retry provider data.", variant: "destructive" });
-      setWatchDialogOpen(true);
-    } finally {
-      setIsOpeningWatch(false);
-    }
-  };
+  const whereToWatch = (
+    <WhereToWatch
+      title={bookmark.title}
+      isKnown={Boolean(effectiveTmdbId) || isSearchingTitle}
+      data={watch}
+      isLoading={watchProviders.isLoading || isSearchingTitle}
+      isError={watchProviders.isError}
+      onRetry={() => void watchProviders.refetch()}
+      country={country}
+      onCountryChange={setCountry}
+    />
+  );
 
   return (
     <div className="bg-[#0f0f0f] min-h-screen text-white">
@@ -508,15 +449,11 @@ const BookmarkDetail = () => {
         {/* Primary CTA — Von Restorff: only white-filled element in the row */}
         <button
           type="button"
-          onClick={openWatchFlow}
-          disabled={isOpeningWatch}
-          className="flex items-center gap-2 bg-white text-black font-bold h-10 px-5 rounded-sm hover:bg-white/90 active:bg-white/80 transition-colors disabled:opacity-60 mr-1 shrink-0"
+          onClick={() => setWatchDialogOpen(true)}
+          className="flex items-center gap-2 bg-white text-black font-bold h-10 px-5 rounded-sm hover:bg-white/90 active:bg-white/80 transition-colors mr-1 shrink-0"
         >
-          {isOpeningWatch
-            ? <Loader2 className="w-4 h-4 animate-spin" />
-            : <Play className="w-4 h-4 fill-black" />
-          }
-          <span className="text-sm whitespace-nowrap">{isOpeningWatch ? "Loading…" : "Watch Now"}</span>
+          <Play className="w-4 h-4 fill-black" />
+          <span className="text-sm whitespace-nowrap">Watch Now</span>
         </button>
 
         {/* Mark as watched — filled ring when active for immediate feedback */}
@@ -585,7 +522,7 @@ const BookmarkDetail = () => {
         </button>
 
         {/* Share */}
-        <button
+        {FEATURES.socialFeatures && <button
           type="button"
           onClick={() => {
             if (bookmark.is_public && bookmark.share_token) {
@@ -606,7 +543,7 @@ const BookmarkDetail = () => {
             ? <Loader2 className="w-4 h-4 animate-spin" />
             : <Share2 className="w-4 h-4" />
           }
-        </button>
+        </button>}
 
         {/* More options */}
         <DropdownMenu>
@@ -623,13 +560,13 @@ const BookmarkDetail = () => {
             <DropdownMenuItem onClick={handleStartEdit} className="text-white/85 focus:text-white focus:bg-white/10">
               <Edit2 className="w-4 h-4 mr-2" />Edit
             </DropdownMenuItem>
-            <DropdownMenuItem
+            {(FEATURES.vault || bookmark.is_vaulted) && <DropdownMenuItem
               onClick={() => vaultMutation.mutate(!bookmark.is_vaulted)}
               className="text-white/85 focus:text-white focus:bg-white/10"
             >
               {bookmark.is_vaulted ? <Unlock className="w-4 h-4 mr-2" /> : <Lock className="w-4 h-4 mr-2" />}
               {bookmark.is_vaulted ? "Remove from Vault" : "Move to Vault"}
-            </DropdownMenuItem>
+            </DropdownMenuItem>}
             {trailerUrl && isSafeUrl(trailerUrl) && (
               <DropdownMenuItem onClick={() => openSafeLink(trailerUrl)} className="text-white/85 focus:text-white focus:bg-white/10">
                 <Play className="w-4 h-4 mr-2" />Watch Trailer
@@ -730,7 +667,7 @@ const BookmarkDetail = () => {
                 <div className="flex items-center flex-wrap gap-x-3 gap-y-1 mb-4">
                   {voteAverage != null && voteAverage > 0 && (
                     <span className="text-sm text-white/65">
-                      <span className="text-white font-semibold">IMDb {voteAverage.toFixed(1)}</span>/10
+                      <span className="text-white font-semibold">TMDB {voteAverage.toFixed(1)}</span>/10
                     </span>
                   )}
                   {bookmark.release_year && (
@@ -821,67 +758,34 @@ const BookmarkDetail = () => {
 
               {/* Where to Watch */}
               <div className="border border-white/[0.10] rounded-sm bg-[#141414] p-4">
-                <h4 className="text-xs font-semibold text-white/40 uppercase tracking-wider mb-3">
-                  Where to Watch{currentAvailability?.region ? ` (${currentAvailability.region})` : ""}
-                </h4>
-                {availableNowProviders.length > 0 ? (
-                  <div className="space-y-2">
-                    {availableNowProviders.slice(0, 4).map((provider) => (
-                      <div
-                        key={`${provider.providerId}-${provider.type}`}
-                        className="flex items-center justify-between bg-white/[0.04] rounded-sm px-3 py-2"
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          {provider.logoUrl && (
-                            <img src={provider.logoUrl} alt={provider.name} className="w-5 h-5 rounded-sm shrink-0" />
-                          )}
-                          <span className="text-sm text-white/85 truncate">{provider.name}</span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => openSafeLink(provider.url)}
-                          className="text-xs text-white/40 hover:text-white ml-2 shrink-0 flex items-center gap-1 transition-colors"
-                        >
-                          <ExternalLink className="w-3 h-3" />
-                          Watch
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-sm text-white/35">Not available on subscription right now.</p>
-                )}
-                {rentOrBuyProviders.length > 0 && (
-                  <div className="mt-3 space-y-2">
-                    <p className="text-xs text-white/30 uppercase tracking-wider font-semibold">Rent or Buy</p>
-                    {rentOrBuyProviders.slice(0, 3).map((provider) => (
-                      <div
-                        key={`${provider.providerId}-${provider.type}`}
-                        className="flex items-center justify-between bg-white/[0.04] rounded-sm px-3 py-2"
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          {provider.logoUrl && (
-                            <img src={provider.logoUrl} alt={provider.name} className="w-5 h-5 rounded-sm shrink-0" />
-                          )}
-                          <span className="text-sm text-white/85 truncate">{provider.name}</span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => openSafeLink(provider.url)}
-                          className="text-xs text-white/40 hover:text-white ml-2 shrink-0 transition-colors"
-                        >
-                          {provider.type === "rent" ? "Rent" : "Buy"}
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                <div className="mt-3 pt-3 border-t border-white/[0.06] flex gap-3">
-                  <button type="button" onClick={() => openSafeLink(fallbackSearch.google)} className="text-xs text-white/35 hover:text-white/65 transition-colors">Google</button>
-                  <span className="text-white/15 text-xs">·</span>
-                  <button type="button" onClick={() => openSafeLink(fallbackSearch.youtube)} className="text-xs text-white/35 hover:text-white/65 transition-colors">YouTube</button>
-                  <span className="text-white/15 text-xs">·</span>
-                  <button type="button" onClick={() => openSafeLink(fallbackSearch.web)} className="text-xs text-white/35 hover:text-white/65 transition-colors">Web</button>
+                <h4 className="text-xs font-semibold text-white/40 uppercase tracking-wider mb-3">Where to watch</h4>
+                {whereToWatch}
+              </div>
+
+              {/* My rating */}
+              <div className="border border-white/[0.10] rounded-sm bg-[#141414] p-4">
+                <h4 className="text-xs font-semibold text-white/40 uppercase tracking-wider mb-3">My rating</h4>
+                <div className="flex items-center gap-1.5">
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <button
+                      key={star}
+                      type="button"
+                      onClick={() => rateMutation.mutate({ rating: bookmark.user_rating === star ? null : star })}
+                      className="p-0.5 hover:scale-110 transition-transform"
+                      aria-label={`Rate ${star} star${star !== 1 ? "s" : ""}`}
+                    >
+                      <Star
+                        className={`w-6 h-6 transition-colors ${
+                          (bookmark.user_rating || 0) >= star
+                            ? "fill-yellow-400 text-yellow-400"
+                            : "text-white/20 hover:text-yellow-400/50"
+                        }`}
+                      />
+                    </button>
+                  ))}
+                  {bookmark.user_rating && (
+                    <span className="text-sm text-white/40 ml-2">{bookmark.user_rating}/5</span>
+                  )}
                 </div>
               </div>
 
@@ -916,7 +820,7 @@ const BookmarkDetail = () => {
               )}
 
               {/* Sharing */}
-              <div className="border border-white/[0.10] rounded-sm bg-[#141414] p-4">
+              {FEATURES.socialFeatures && <div className="border border-white/[0.10] rounded-sm bg-[#141414] p-4">
                 <h4 className="text-xs font-semibold text-white/40 uppercase tracking-wider mb-3">Sharing</h4>
                 {bookmark.is_public && bookmark.share_token ? (
                   <div className="space-y-2">
@@ -956,7 +860,7 @@ const BookmarkDetail = () => {
                     Share & copy link
                   </button>
                 )}
-              </div>
+              </div>}
             </div>
           </div>
         )}
@@ -1027,33 +931,6 @@ const BookmarkDetail = () => {
         {/* ── DETAILS TAB ── */}
         {activeTab === "details" && (
           <div className="max-w-2xl space-y-8">
-
-            {/* My Rating */}
-            <div>
-              <p className="text-xs font-semibold text-white/40 uppercase tracking-wider mb-3">My Rating</p>
-              <div className="flex items-center gap-1.5">
-                {[1, 2, 3, 4, 5].map((star) => (
-                  <button
-                    key={star}
-                    type="button"
-                    onClick={() => rateMutation.mutate({ rating: bookmark.user_rating === star ? null : star })}
-                    className="p-0.5 hover:scale-110 transition-transform"
-                    aria-label={`Rate ${star} star${star !== 1 ? "s" : ""}`}
-                  >
-                    <Star
-                      className={`w-6 h-6 transition-colors ${
-                        (bookmark.user_rating || 0) >= star
-                          ? "fill-yellow-400 text-yellow-400"
-                          : "text-white/20 hover:text-yellow-400/50"
-                      }`}
-                    />
-                  </button>
-                ))}
-                {bookmark.user_rating && (
-                  <span className="text-sm text-white/40 ml-2">{bookmark.user_rating}/5</span>
-                )}
-              </div>
-            </div>
 
             {/* Status */}
             <div>
@@ -1236,9 +1113,9 @@ const BookmarkDetail = () => {
         {/* ── SIMILAR TAB ── */}
         {activeTab === "similar" && (
           <div>
-            {similarTitles.length === 0 ? (
-              <div className="text-center py-16 text-white/25">
-                <p className="text-sm">No similar titles found</p>
+            {isLoadingSimilar ? <LoadingSpinner /> : similarTitles.length === 0 ? (
+              <div className="text-center py-16 text-white/60">
+                <p className="text-sm">{effectiveTmdbId ? "No similar titles found" : "Choose the right title first. Then similar ones show up here."}</p>
               </div>
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3">
@@ -1263,10 +1140,10 @@ const BookmarkDetail = () => {
                             type="button"
                             onClick={() => addSimilarMutation.mutate(item)}
                             disabled={addSimilarMutation.isPending}
-                            className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"
-                            aria-label={`Add ${item.title} to your list`}
+                            className="absolute bottom-1.5 right-1.5 flex h-10 w-10 items-center justify-center rounded-full bg-black/75 text-white transition-colors hover:bg-primary focus-visible:bg-primary disabled:opacity-60"
+                            aria-label={`Add ${item.title} to your library`}
                           >
-                            <Plus className="w-7 h-7 text-white" />
+                            {addSimilarMutation.isPending && addSimilarMutation.variables.id === item.id ? <Loader2 className="h-5 w-5 animate-spin" /> : <Plus className="h-5 w-5" />}
                           </button>
                         ) : (
                           <div className="absolute top-1.5 right-1.5 bg-[#46d369] rounded-full p-0.5">
@@ -1297,58 +1174,9 @@ const BookmarkDetail = () => {
         <DialogContent className="sm:max-w-lg bg-[#1c1c1c] border-white/10 text-white">
           <DialogHeader>
             <DialogTitle className="text-white">{bookmark.title}</DialogTitle>
-            <DialogDescription className="text-white/45">
-              Where you can watch{currentAvailability?.region ? ` (${currentAvailability.region})` : ""}
-            </DialogDescription>
+            <DialogDescription className="text-white/60">Where to watch it</DialogDescription>
           </DialogHeader>
-          <div className="space-y-4">
-            {noTmdbMatch ? (
-              <div className="rounded-md bg-white/[0.05] border border-white/10 px-3 py-2 text-sm text-white/55">
-                We couldn't match this title automatically. Try searching below.
-              </div>
-            ) : (
-              <div className="space-y-2">
-                <p className="text-xs font-semibold text-white/35 uppercase tracking-wider">Available now</p>
-                {availableNowProviders.length > 0 ? (
-                  availableNowProviders.map((provider) => (
-                    <div key={`${provider.providerId}-${provider.type}`} className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        {provider.logoUrl && <img src={provider.logoUrl} alt={provider.name} className="w-5 h-5 rounded-sm" />}
-                        <span className="text-sm text-white/85 truncate">{provider.name}</span>
-                      </div>
-                      <Button size="sm" onClick={() => openSafeLink(provider.url)} className="bg-white text-black hover:bg-white/90 shrink-0">Watch</Button>
-                    </div>
-                  ))
-                ) : (
-                  <p className="text-sm text-white/45">Not available on streaming right now.</p>
-                )}
-              </div>
-            )}
-            <div className="space-y-2">
-              <p className="text-xs font-semibold text-white/35 uppercase tracking-wider">Search elsewhere</p>
-              <div className="flex flex-wrap gap-2">
-                <Button variant="outline" size="sm" onClick={() => openSafeLink(fallbackSearch.google)} className="border-white/15 text-white/60 hover:text-white hover:bg-white/10">Google</Button>
-                <Button variant="outline" size="sm" onClick={() => openSafeLink(fallbackSearch.youtube)} className="border-white/15 text-white/60 hover:text-white hover:bg-white/10">YouTube</Button>
-                <Button variant="outline" size="sm" onClick={() => openSafeLink(fallbackSearch.web)} className="border-white/15 text-white/60 hover:text-white hover:bg-white/10">Web</Button>
-              </div>
-            </div>
-            {rentOrBuyProviders.length > 0 && (
-              <div className="space-y-2">
-                <p className="text-xs font-semibold text-white/35 uppercase tracking-wider">Rent or buy</p>
-                {rentOrBuyProviders.map((provider) => (
-                  <div key={`${provider.providerId}-${provider.type}`} className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      {provider.logoUrl && <img src={provider.logoUrl} alt={provider.name} className="w-5 h-5 rounded-sm" />}
-                      <span className="text-sm text-white/85 truncate">{provider.name}</span>
-                    </div>
-                    <Button variant="outline" size="sm" onClick={() => openSafeLink(provider.url)} className="border-white/15 text-white/60 hover:text-white hover:bg-white/10 shrink-0">
-                      {provider.type === "rent" ? "Rent" : "Buy"}
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          {whereToWatch}
         </DialogContent>
       </Dialog>
 

@@ -392,26 +392,6 @@ export const bookmarkService = {
   },
 
   /**
-   * Get backlog items for Tonight Pick (runtime <= 90 minutes or unknown).
-   * Capped at 200 server-side; null-runtime items can't be excluded by Firestore
-   * so client-side filtering is intentional here.
-   */
-  async getTonightCandidates(): Promise<Bookmark[]> {
-    const uid = getUid();
-    const [legacy, v2] = await Promise.all([
-      getDocs(query(bookmarksCol(uid), where('status', '==', 'backlog'), limit(100))),
-      getDocs(query(bookmarksCol(uid), where('library.state', '==', 'saved'), limit(100))),
-    ]);
-    const bookmarks = [...new Map(
-      [...legacy.docs, ...v2.docs].map((snapshot) => [snapshot.id, docToBookmark(snapshot)]),
-    ).values()];
-    return bookmarks
-      .filter((b) => b.runtime_minutes === null || b.runtime_minutes <= 90)
-      .sort((a, b) => (a.shown_count || 0) - (b.shown_count || 0))
-      .slice(0, 20);
-  },
-
-  /**
    * Update shown tracking for Tonight Pick
    */
   async markAsShown(id: string): Promise<void> {

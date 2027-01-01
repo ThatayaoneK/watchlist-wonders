@@ -13,6 +13,7 @@ import {
   type TitleSearchRequest,
   type TitleSearchResponse,
 } from "@watchmarks/shared/capture";
+import type { SimilarTitle, TitleDetailsResponse, TitleRef, WatchProvidersResponse } from "@watchmarks/shared/watch";
 import { functions } from "./firebase";
 
 async function call<Request extends object, Response>(name: string, data: Request, timeout = 70_000): Promise<Response> {
@@ -51,3 +52,19 @@ export function errorText(error: unknown, fallback = "That didn't work. Please t
   if (!code && message.length > 0 && message.length < 120) return message;
   return fallback;
 }
+
+const answers = new Map<string, Promise<unknown>>();
+/** Facts about a title hardly change, so each is asked once while the app is open. A failed call can be tried again. */
+function ask<Response>(action: string, { tmdbId, mediaType }: TitleRef, extra: { preferredRegion?: string } = {}): Promise<Response> {
+  const key = [action, mediaType, tmdbId, extra.preferredRegion].join(":");
+  let answer = answers.get(key);
+  if (!answer) {
+    answer = call("tmdbProxy", { action, tmdbId, mediaType, ...extra }, 20_000);
+    answers.set(key, answer);
+    answer.catch(() => answers.delete(key));
+  }
+  return answer as Promise<Response>;
+}
+export const getWatchProviders = (title: TitleRef, country: string): Promise<WatchProvidersResponse> => ask("watchProviders", title, { preferredRegion: country });
+export const getTitleDetails = (title: TitleRef): Promise<TitleDetailsResponse> => ask("details", title);
+export const getSimilarTitles = async (title: TitleRef): Promise<SimilarTitle[]> => (await ask<{ items?: SimilarTitle[] }>("similarTitles", title)).items ?? [];

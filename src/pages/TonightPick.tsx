@@ -1,375 +1,121 @@
-import { useState, useEffect, useRef, useMemo } from "react";
-import { useNavigate } from "react-router-dom";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Sparkles, RefreshCw, Play, Check, X, Clock, Shuffle } from "lucide-react";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Check, Clock, Film, Play, RefreshCw, Shuffle } from "lucide-react";
+import { shortTitle } from "@watchmarks/shared/library";
+import { PICK_TIMES, pickGenres, pickTitles, recentSkips, type Pick } from "@watchmarks/shared/picks";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { ToastAction } from "@/components/ui/toast";
-import { formatRuntime, getMoodEmoji, openSafe } from "@/lib/utils";
-import { bookmarkService } from "@/services/bookmarks";
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { useToast } from "@/hooks/use-toast";
-import type { Bookmark } from "@/types/database";
 import { storage } from "@/lib/storage";
-import { queryKeys } from "@/lib/queryKeys";
+import { cn, formatRuntime } from "@/lib/utils";
+import { bookmarkService } from "@/services/bookmarks";
 
-const REJECTION_STORAGE_KEY = "wm_tonight_rejections";
-const FILTER_STORAGE_KEY = "wm_dashboard_filters";
-const REJECTION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
-const RECENCY_BONUS_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+const SKIPS_KEY = "wm_pick_skips";
+const FILTERS_KEY = "wm_pick_filters";
+const TYPES: Record<string, string> = { movie: "Movie", series: "Series", episode: "Episode", doc: "Documentary", video: "Video" };
 
-interface RejectionRecord {
-  id: string;
-  rejectedAt: number; // timestamp
-}
-
-function loadRejections(): RejectionRecord[] {
-  const all = storage.get<RejectionRecord[]>(REJECTION_STORAGE_KEY, {
-    fallback: [],
-    validate: (raw) => Array.isArray(raw) ? raw.filter((item): item is RejectionRecord => Boolean(item) && typeof item.id === "string" && typeof item.rejectedAt === "number") : null,
-  });
-  const cutoff = Date.now() - REJECTION_TTL_MS;
-  return all.filter((record) => record.rejectedAt > cutoff);
-}
-
-function saveRejection(id: string) {
-  const existing = loadRejections().filter((record) => record.id !== id);
-  storage.set(REJECTION_STORAGE_KEY, [...existing, { id, rejectedAt: Date.now() }]);
-}
-
-function loadActiveMoodFromFilters(): string | null {
-  const parsed = storage.get<{ moods?: string[] }>(FILTER_STORAGE_KEY, { fallback: {} });
-  return parsed.moods?.[0] ?? null;
-}
-
-function scoreCandidate(b: Bookmark, rejectedIds: Set<string>): number {
-  if (rejectedIds.has(b.id)) return -10;
-  let score = 0;
-  const ageMs = Date.now() - new Date(b.created_at).getTime();
-  if (ageMs < RECENCY_BONUS_MS) score += 2; // recently added
-  if ((b.metadata as Record<string, unknown>)?.vote_average) {
-    score += 0.5; // has TMDB rating
-  }
-  score -= (b.shown_count ?? 0) * 0.3; // penalise items shown many times
-  return score;
-}
-
-function shuffleArray<T>(array: T[]): T[] {
-  const shuffled = [...array];
-  for (let i = shuffled.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-  }
-  return shuffled;
-}
-
-const TonightPick = () => {
-  const navigate = useNavigate();
+export default function TonightPick() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const [picks, setPicks] = useState<Bookmark[]>([]);
-  const hasInitializedRef = useRef(false);
+  const [filters, setFilters] = useState(() => storage.get<{ minutes?: number; genre?: string }>(FILTERS_KEY, { fallback: {} }));
+  const [skips, setSkips] = useState(() => storage.get<Record<string, number>>(SKIPS_KEY, { fallback: {}, validate: recentSkips }));
+  const [page, setPage] = useState(0);
+  const library = useQuery({ queryKey: ["bookmarks"], queryFn: () => bookmarkService.getBookmarks() });
+  const genres = useMemo(() => pickGenres(library.data ?? []).slice(0, 12), [library.data]);
+  const minutes = filters.minutes;
+  // A genre that ran out must not keep the list empty without a chip to take it off.
+  const genre = genres.includes(filters.genre ?? "") ? filters.genre : undefined;
+  const picks = useMemo(() => pickTitles(library.data ?? [], { minutes, genre }, new Date(), new Set(Object.keys(skips))), [library.data, minutes, genre, skips]);
+  const pages = Math.max(1, Math.ceil(picks.length / 3));
+  const shown = picks.slice((page % pages) * 3, (page % pages) * 3 + 3);
 
-  // Read mood from persisted dashboard filters
-  const activeMood = useMemo(() => loadActiveMoodFromFilters(), []);
-
-  // Fetch backlog items under 90 minutes
-  const { data: rawCandidates = [], isLoading, error } = useQuery({
-    queryKey: queryKeys.tonight.candidates,
-    queryFn: () => bookmarkService.getTonightCandidates(),
+  const choose = (next: typeof filters) => { setFilters(next); storage.set(FILTERS_KEY, next); setPage(0); };
+  const keepSkips = (next: Record<string, number>) => { setSkips(next); storage.set(SKIPS_KEY, next); };
+  const swap = ({ bookmark }: Pick) => {
+    const before = skips;
+    keepSkips({ ...skips, [bookmark.id]: Date.now() });
+    toast({ title: `${shortTitle(bookmark.title)} is out for a week`, action: <Button size="sm" variant="outline" onClick={() => keepSkips(before)}>Undo</Button> });
+  };
+  const status = useMutation({
+    mutationFn: ({ id, to }: { id: string; to: "watching" | "done" }) => bookmarkService.updateStatus(id, to),
+    onSuccess: (bookmark, { to }) => toast({ title: to === "done" ? "Marked as watched" : "Added to Continue Watching", description: bookmark.title }),
+    onError: () => toast({ title: "That change could not be saved", description: "Please try again.", variant: "destructive" }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["bookmarks"] }),
   });
-
-  // Apply mood filter + smart scoring
-  const candidates = useMemo(() => {
-    const rejections = loadRejections();
-    const rejectedIds = new Set(rejections.map((r) => r.id));
-
-    let pool = rawCandidates;
-    if (activeMood) {
-      const moodFiltered = pool.filter((b) => b.mood_tags?.includes(activeMood));
-      // Fall back to full pool if mood filter leaves nothing
-      if (moodFiltered.length >= 3) pool = moodFiltered;
-    }
-
-    return [...pool].sort((a, b) => scoreCandidate(b, rejectedIds) - scoreCandidate(a, rejectedIds));
-  }, [rawCandidates, activeMood]);
-
-  // Initialize picks exactly once when candidates first arrive
-  useEffect(() => {
-    if (candidates.length > 0 && !hasInitializedRef.current) {
-      hasInitializedRef.current = true;
-      setPicks(candidates.slice(0, 3));
-    }
-  }, [candidates]);
-
-  // Mark as done mutation
-  const markDoneMutation = useMutation({
-    mutationFn: (id: string) => bookmarkService.updateStatus(id, 'done'),
-    onSuccess: (_, id) => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.bookmarks.all });
-      queryClient.invalidateQueries({ queryKey: queryKeys.tonight.candidates });
-      setPicks(prev => prev.filter((p) => p.id !== id));
-      toast({
-        title: "Marked as done!",
-        description: "Moved to your watched list.",
-      });
-    },
-    onError: () => {
-      toast({
-        title: "Error",
-        description: "Failed to mark as done. Please try again.",
-        variant: "destructive",
-      });
-    },
-  });
-
-  const handleRerollAll = () => {
-    setPicks(shuffleArray(candidates).slice(0, 3));
-  };
-
-  const handleSwapOne = (index: number) => {
-    const swapped = picks[index];
-    // Record rejection so this item is deprioritised for 7 days
-    saveRejection(swapped.id);
-
-    const currentIds = new Set(picks.map((p) => p.id));
-    const available = candidates.filter((b) => !currentIds.has(b.id));
-    if (available.length === 0) return;
-
-    const newPick = shuffleArray(available)[0];
-    const newPicks = [...picks];
-    newPicks[index] = newPick;
-    setPicks(newPicks);
-
-    toast({
-      title: "Swapped out",
-      description: `"${swapped.title}" won't show up again for a week.`,
-      action: (
-        <ToastAction
-          altText="Undo"
-          onClick={() => {
-            setPicks((prev) => {
-              const restored = [...prev];
-              restored[index] = swapped;
-              return restored;
-            });
-          }}
-        >
-          Undo
-        </ToastAction>
-      ),
-    });
-  };
-
-  const handleWatch = (bookmark: Bookmark) => {
-    openSafe(bookmark.source_url);
-  };
-
-  const handleMarkDone = (bookmark: Bookmark) => {
-    markDoneMutation.mutate(bookmark.id);
-  };
-
-  if (isLoading) {
-    return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
-        <div className="text-center">
-          <LoadingSpinner size="lg" className="mx-auto mb-4" />
-          <p className="text-muted-foreground">Finding your picks...</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
-        <div className="text-center">
-          <p className="text-destructive mb-2">Error loading picks</p>
-          <Button onClick={() => navigate("/dashboard")}>Back to Dashboard</Button>
-        </div>
-      </div>
-    );
-  }
-
-  if (candidates.length === 0) {
-    return (
-      <div className="min-h-screen bg-background flex flex-col items-center justify-center p-4">
-        <Sparkles className="w-16 h-16 text-muted-foreground mb-4" />
-        <h1 className="text-2xl font-bold text-foreground mb-2">No Quick Picks Available</h1>
-        <p className="text-muted-foreground text-center mb-6 max-w-md">
-          Add some bookmarks under 90 minutes to your backlog to get personalized tonight picks!
-        </p>
-        <div className="flex gap-4">
-          <Button onClick={() => navigate("/new")}>Add Bookmark</Button>
-          <Button variant="ghost" onClick={() => navigate("/dashboard")}>
-            <X className="w-4 h-4 mr-2" />
-            Back
-          </Button>
-        </div>
-      </div>
-    );
-  }
 
   return (
-    <div className="min-h-screen bg-background flex flex-col pt-[68px]">
-      {/* Header */}
-      <div className="container mx-auto px-4 lg:px-8 py-6 text-center">
-        <div className="flex items-center justify-center gap-2 mb-1">
-          <Sparkles className="w-5 h-5 text-primary" />
-          <h1 className="text-2xl md:text-3xl font-bold text-foreground">Tonight Picks</h1>
+    <main className="min-h-screen px-5 pb-28 pt-24 text-white sm:px-10 lg:px-14">
+      <div className="mx-auto max-w-5xl">
+        <h1 className="text-3xl font-bold sm:text-4xl">What to watch tonight</h1>
+        <p className="mt-2 text-white/65">Picked from what you saved.</p>
+        <div className="mt-7 space-y-5">
+          <Choices title="How much time do you have?" options={PICK_TIMES.map((item) => ({ value: item.minutes, label: item.label }))} value={minutes} onPick={(value) => choose({ genre, minutes: value })} any="Any length" />
+          {genres.length > 1 && <Choices title="What are you in the mood for?" options={genres.map((value) => ({ value, label: value }))} value={genre} onPick={(value) => choose({ minutes, genre: value })} any="Anything" />}
         </div>
-        <p className="text-sm md:text-base text-muted-foreground">
-          Quick decisions for busy nights. Under 90 minutes, perfectly curated.
-        </p>
-        {activeMood && (
-          <p className="text-xs text-muted-foreground/70 mt-1.5 italic">
-            Based on your mood: {getMoodEmoji(activeMood)}{" "}
-            <span className="capitalize">{activeMood}</span> · Under 90 min
-          </p>
-        )}
-      </div>
 
-      {/* Cards */}
-      <div className="flex-1 container mx-auto px-4 lg:px-8 pt-6 pb-24 md:pb-8">
-        <div className="grid gap-4 sm:gap-6 sm:grid-cols-2 lg:grid-cols-3 max-w-5xl mx-auto">
-          {picks.map((bookmark, index) => (
-            <div
-              key={bookmark.id}
-              className="relative bg-card border border-border rounded-xl overflow-hidden transition-all duration-300 hover:border-primary/50"
-            >
-              {/* Poster/Image */}
-              <div className="aspect-video bg-secondary relative">
-                {bookmark.poster_url ? (
-                  <img
-                    src={bookmark.poster_url}
-                    alt={bookmark.title}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center">
-                    <span className="text-4xl font-bold text-muted-foreground">
-                      {(bookmark.title?.trim()?.charAt(0) || '–')}
-                    </span>
-                  </div>
-                )}
-                {/* Swap / Not feeling it button */}
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  className="absolute top-2 right-2 h-8 bg-background/80 backdrop-blur gap-1 text-xs"
-                  onClick={() => handleSwapOne(index)}
-                  aria-label="Not feeling it — swap for another pick"
-                >
-                  <Shuffle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>Try another</span>
-                </Button>
-                {/* Runtime */}
-                {bookmark.runtime_minutes && (
-                  <div className="absolute bottom-2 right-2 bg-background/80 backdrop-blur px-2 py-1 rounded text-sm font-medium flex items-center gap-1">
-                    <Clock className="w-3 h-3" />
-                    {formatRuntime(bookmark.runtime_minutes)}
-                  </div>
-                )}
-              </div>
-
-              {/* Content */}
-              <div className="p-4 space-y-2">
-                <div>
-                  <h3 className="font-semibold text-foreground line-clamp-2">{bookmark.title}</h3>
-                  <div className="flex items-center gap-2 text-sm text-muted-foreground mt-1">
-                    <span className="capitalize">{bookmark.type}</span>
-                    <span>•</span>
-                    <span className="capitalize">{bookmark.provider}</span>
-                    {bookmark.release_year && (
-                      <>
-                        <span>•</span>
-                        <span>{bookmark.release_year}</span>
-                      </>
-                    )}
-                  </div>
-                </div>
-
-                {/* Runtime fit label */}
-                {bookmark.runtime_minutes && (
-                  <Badge variant="outline" className="text-xs border-dashed text-muted-foreground gap-1 w-fit">
-                    <Clock className="w-3 h-3" />
-                    {bookmark.runtime_minutes < 30
-                      ? "Quick watch (< 30min)"
-                      : "Standard watch (30–90min)"}
-                  </Badge>
-                )}
-
-                {/* Mood tags + match hint */}
-                {bookmark.mood_tags && bookmark.mood_tags.length > 0 && (
-                  <div className="space-y-1">
-                    <p className="text-[11px] text-muted-foreground">
-                      Matches your <span className="capitalize">{bookmark.mood_tags[0]}</span> mood
-                    </p>
-                    <div className="flex flex-wrap gap-1">
-                      {bookmark.mood_tags.slice(0, 3).map((mood) => (
-                        <Badge key={mood} variant="outline" className="text-xs">
-                          {getMoodEmoji(mood)} {mood}
-                        </Badge>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Notes */}
-                {bookmark.notes && (
-                  <p className="text-sm text-muted-foreground line-clamp-2">
-                    {bookmark.notes}
-                  </p>
-                )}
-
-                {/* Actions */}
-                <div className="flex items-center gap-2 pt-2">
-                  <Button
-                    variant="default"
-                    size="sm"
-                    className="flex-1"
-                    onClick={() => handleWatch(bookmark)}
-                    disabled={!bookmark.source_url}
-                    title={!bookmark.source_url ? "No link saved — open Details to add one" : undefined}
-                  >
-                    <Play className="w-4 h-4 mr-1 fill-current" />
-                    Watch
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    className="h-9 gap-1.5 px-3"
-                    onClick={() => handleMarkDone(bookmark)}
-                    disabled={markDoneMutation.isPending}
-                    aria-label="Mark as done"
-                  >
-                    <Check className="w-4 h-4" />
-                    <span className="sr-only sm:not-sr-only">Done</span>
-                  </Button>
-                </div>
+        {library.isLoading ? <div className="flex justify-center py-20"><LoadingSpinner size="lg" /></div>
+          : library.isError ? (
+            <div role="alert" className="py-20 text-center"><p>Couldn't load your library.</p><Button className="mt-4" variant="outline" onClick={() => void library.refetch()}>Try again</Button></div>
+          ) : shown.length === 0 ? (
+            <div className="mt-10 rounded-xl border border-white/10 bg-white/[0.03] p-10 text-center">
+              <p className="text-lg font-semibold">{minutes || genre ? "Nothing you saved fits this" : "Nothing to pick from yet"}</p>
+              <p className="mx-auto mt-2 max-w-md text-white/65">{minutes || genre ? "Try more time or another genre." : Object.keys(skips).length ? "You swapped everything away this week." : "Save a movie or series first. Items that still need a title are not picked."}</p>
+              <div className="mt-5 flex flex-wrap justify-center gap-3">
+                {(minutes || genre) ? <Button variant="outline" onClick={() => choose({})}>Show everything</Button>
+                  : Object.keys(skips).length ? <Button variant="outline" onClick={() => keepSkips({})}>Bring them back</Button>
+                  : <Button asChild><Link to="/new">Add a title</Link></Button>}
               </div>
             </div>
-          ))}
-        </div>
-
-        {/* Reroll Button */}
-        <div className="text-center mt-6">
-          <Button variant="outline" size="lg" onClick={handleRerollAll}>
-            <RefreshCw className="w-4 h-4 mr-2" />
-            Reroll All
-          </Button>
-        </div>
+          ) : (
+            <>
+              <ul className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                {shown.map((pick) => <PickCard key={pick.bookmark.id} pick={pick} onSwap={() => swap(pick)} onStatus={(to) => status.mutate({ id: pick.bookmark.id, to })} busy={status.isPending} />)}
+              </ul>
+              {pages > 1 && <div className="mt-8 text-center"><Button variant="outline" size="lg" onClick={() => setPage(page + 1)}><RefreshCw className="mr-2 h-4 w-4" />Show others</Button></div>}
+            </>
+          )}
       </div>
-
-      {/* Back link */}
-      <div className="container mx-auto px-4 lg:px-8 py-6 text-center">
-        <Button variant="ghost" onClick={() => navigate("/dashboard")}>
-          <X className="w-4 h-4 mr-2" />
-          Back to Dashboard
-        </Button>
-      </div>
-    </div>
+    </main>
   );
-};
+}
 
-export default TonightPick;
+function PickCard({ pick: { bookmark, reason }, onSwap, onStatus, busy }: { pick: Pick; onSwap: () => void; onStatus: (to: "watching" | "done") => void; busy: boolean }) {
+  const picture = bookmark.backdrop_url ?? bookmark.poster_url;
+  return (
+    <li className="flex flex-col overflow-hidden rounded-xl border border-white/10 bg-white/[0.04]">
+      <Link to={`/b/${bookmark.id}`} className="block outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary">
+        <div className="relative aspect-video bg-white/[0.06]">
+          {picture ? <img src={picture} alt="" className="h-full w-full object-cover" /> : <div className="flex h-full items-center justify-center text-white/30"><Film className="h-10 w-10" aria-hidden="true" /></div>}
+          <span className="absolute bottom-2 right-2 flex items-center gap-1 rounded bg-black/75 px-2 py-1 text-xs"><Clock className="h-3 w-3" aria-hidden="true" />{bookmark.runtime_minutes ? formatRuntime(bookmark.runtime_minutes) : "Length unknown"}</span>
+        </div>
+        <div className="p-4 pb-0">
+          <p className="text-xs font-medium text-[#C8A96B]">{reason}</p>
+          <h2 className="mt-1 line-clamp-2 text-lg font-semibold">{shortTitle(bookmark.title)}</h2>
+          <p className="text-sm text-white/60">{[TYPES[bookmark.type], bookmark.release_year].filter(Boolean).join(" · ")}</p>
+        </div>
+      </Link>
+      <div className="mt-auto flex flex-wrap gap-2 p-4">
+        <Button className="flex-1" onClick={() => onStatus("watching")} disabled={busy}><Play className="mr-2 h-4 w-4" />Start</Button>
+        <Button variant="secondary" size="icon" onClick={() => onStatus("done")} disabled={busy} aria-label={`I already watched ${bookmark.title}`} title="Already watched"><Check className="h-4 w-4" /></Button>
+        <Button variant="secondary" size="icon" onClick={onSwap} aria-label={`Not ${bookmark.title}, show another`} title="Not this one"><Shuffle className="h-4 w-4" /></Button>
+      </div>
+    </li>
+  );
+}
+
+function Choices<T extends string | number>({ title, options, value, onPick, any }: { title: string; options: Array<{ value: T; label: string }>; value: T | undefined; onPick: (value: T | undefined) => void; any: string }) {
+  return (
+    <fieldset>
+      <legend className="mb-2 text-sm text-white/65">{title}</legend>
+      <div className="flex flex-wrap gap-2">
+        {[{ value: undefined, label: any }, ...options].map((option) => (
+          <button key={option.label} type="button" aria-pressed={value === option.value} onClick={() => onPick(option.value)}
+            className={cn("min-h-10 rounded-full border px-4 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-primary", value === option.value ? "border-transparent bg-white text-black" : "border-white/15 text-white/80 hover:bg-white/10")}>
+            {option.label}
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  );
+}

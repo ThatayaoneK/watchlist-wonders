@@ -1,4 +1,5 @@
 import { bookmarkGenres, isUnresolvedBookmark } from "@watchmarks/shared/library";
+import { watchNext as pickNext, type Pick } from "@watchmarks/shared/picks";
 import type { Bookmark } from "@/types/database";
 
 export { isUnresolvedBookmark };
@@ -15,7 +16,7 @@ function timestamp(value: string | null | undefined): number {
 
 
 export function buildLibraryGroups(bookmarks: Bookmark[]): {
-  watchNext: Bookmark | null;
+  watchNext: Pick | null;
   continueWatching: Bookmark[];
   recentlySaved: Bookmark[];
   savedByGenreOrMood: LibraryGroup[];
@@ -23,9 +24,7 @@ export function buildLibraryGroups(bookmarks: Bookmark[]): {
   allSaved: Bookmark[];
 } {
   const saved = bookmarks.filter((bookmark) => !bookmark.is_vaulted);
-  const watchNext = [...saved]
-    .filter((bookmark) => bookmark.status === "backlog" || bookmark.queue_status === "up_next")
-    .sort((left, right) => (right.priority ?? 0) - (left.priority ?? 0) || timestamp(right.created_at) - timestamp(left.created_at))[0] ?? null;
+  const watchNext = pickNext(saved);
   const continueWatching = saved.filter((bookmark) => bookmark.status === "watching" || bookmark.queue_status === "in_progress");
   const recentlySaved = [...saved].sort((left, right) => timestamp(right.created_at) - timestamp(left.created_at)).slice(0, 20);
   const unresolved = saved.filter(isUnresolvedBookmark);
