@@ -9,6 +9,7 @@ import { browseLibrary, canLookUp, isUnresolvedBookmark, LIBRARY_SORTS, lookUpAl
 import { watchNext, type Pick } from "@watchmarks/shared/picks";
 import { Bell } from "../../components/Bell";
 import { Cover, ProviderBadge } from "../../components/Cover";
+import { useDock } from "../../components/Dock";
 import { useLibrary } from "../../components/LibraryProvider";
 import { Button, Chip, Field, Glow, IconButton, Message, text } from "../../components/ui";
 import { coverUrl, shortTitle } from "../../lib/cover";
@@ -21,6 +22,7 @@ const present = <T extends string>(items: Bookmark[], pick: (item: Bookmark) => 
 const GAP = space.md;
 
 export default function LibraryScreen() {
+  const dock = useDock();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -90,7 +92,7 @@ export default function LibraryScreen() {
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           columnWrapperStyle={{ gap: GAP }}
-          contentContainerStyle={styles.list}
+          contentContainerStyle={[styles.list, { paddingBottom: dock + space.md }]}
           renderItem={({ item }) => <Tile item={item} width={cell} onPress={() => open(item.id)} />}
           ListHeaderComponent={bookmarks.length === 0 ? null : (
             <View style={styles.lead}>
@@ -248,7 +250,7 @@ const styles = StyleSheet.create({
   count: { position: "absolute", top: -5, right: -5, minWidth: 20, height: 20, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: color.primary },
   countText: { color: "#fff", fontSize: 11, fontFamily: font.bold },
   filters: { gap: space.md, paddingTop: space.xs },
-  list: { flexGrow: 1, paddingHorizontal: space.lg, paddingBottom: space.xl, gap: space.lg },
+  list: { flexGrow: 1, paddingHorizontal: space.lg, gap: space.lg },
   lead: { gap: space.xl },
   bleed: { marginHorizontal: -space.lg },
   rail: { gap: GAP, paddingHorizontal: space.lg },
