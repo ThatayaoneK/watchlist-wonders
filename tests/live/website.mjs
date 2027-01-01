@@ -32,6 +32,13 @@ await temporaryPerson(async ({ email, password, library }) => {
       await page.waitForURL("**/b/**", { timeout: 30_000 });
       const saved = (await library()).find((item) => item.media?.title === expected);
       report(saved?.media.genres?.length > 0, `Saving opens the item: ${saved?.media.title} (${saved?.media.releaseYear}), ${saved?.media.type}, ${saved?.media.genres}`);
+      if (expected !== "Breaking Bad") continue;
+      await page.getByRole("button", { name: /^Tomorrow/ }).click({ timeout: 10_000 });
+      await page.getByRole("button", { name: "Done" }).click({ timeout: 10_000 });
+      await page.getByText(/^Reminder: Tomorrow/).waitFor({ timeout: 10_000 });
+      await page.getByRole("link", { name: /^Notifications/ }).first().click();
+      await page.getByText("Coming up", { exact: true }).waitFor({ timeout: 10_000 });
+      report((await library()).some((item) => item.media?.title === expected && item.library.scheduledAt), "A reminder can be set after saving, and the bell lists it");
     }
   } catch (error) {
     report(false, `${error.message.split("\n")[0]} at ${page.url()}`);

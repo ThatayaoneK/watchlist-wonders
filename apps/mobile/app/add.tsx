@@ -4,6 +4,8 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCaptures } from "../components/CaptureProvider";
 import { ProviderBadge } from "../components/Cover";
 import { useLibrary } from "../components/LibraryProvider";
+import { useReminders } from "../components/ReminderProvider";
+import { ReminderPicker } from "../components/ReminderPicker";
 import { Button, Card, Chip, Field, Section, text } from "../components/ui";
 import { errorText } from "../lib/functions";
 import { space } from "../lib/theme";
@@ -13,6 +15,8 @@ export default function AddScreen() {
   const params = useLocalSearchParams<{ collection?: string }>();
   const { collections } = useLibrary();
   const { save } = useCaptures();
+  const { setWhenSaved } = useReminders();
+  const [remindAt, setRemindAt] = useState<Date | null>(null);
   const [input, setInput] = useState("");
   const [collection, setCollection] = useState(params.collection === "none" ? undefined : params.collection);
   const [error, setError] = useState<string | null>(null);
@@ -22,7 +26,8 @@ export default function AddScreen() {
     if (!input.trim() || busy) return;
     setBusy(true);
     try {
-      await save(input, collection);
+      const requestId = await save(input, collection);
+      if (remindAt) await setWhenSaved(requestId, remindAt);
       // Always the whole library, where the new item appears, and not the collection or tab Add was opened from.
       router.dismissTo({ pathname: "/", params: { collection: undefined } });
     } catch (cause) { setError(errorText(cause)); setBusy(false); }
@@ -34,6 +39,7 @@ export default function AddScreen() {
         <Field icon="link" label="Paste a link or type a title" value={input} onChangeText={(value) => { setInput(value); setError(null); }} autoFocus autoCapitalize="none" returnKeyType="done" onSubmitEditing={() => void add()} />
         {error && <Text accessibilityLiveRegion="polite" style={text.error}>{error}</Text>}
       </View>
+      <Section title="Remind me to watch it"><ReminderPicker value={remindAt} onChange={setRemindAt} /></Section>
       {collections.length > 0 && (
         <Section title="Collection">
           <View style={styles.wrap}>

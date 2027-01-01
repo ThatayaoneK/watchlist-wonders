@@ -6,8 +6,10 @@ import type { Bookmark } from "@watchmarks/shared/database";
 import { bookmarkGenres, isUnresolvedBookmark } from "@watchmarks/shared/library";
 import { Cover, ProviderBadge, tint } from "../../components/Cover";
 import { useLibrary } from "../../components/LibraryProvider";
+import { useReminders } from "../../components/ReminderProvider";
 import { Button, Card, Chip, Field, Message, Section, text, type IconName } from "../../components/ui";
 import { coverUrl, shortTitle } from "../../lib/cover";
+import { remindAt, reminderLabel } from "@watchmarks/shared/reminders";
 import { errorText } from "../../lib/functions";
 import { PROVIDER_LABELS, STATUS_LABELS, TYPE_LABELS } from "../../lib/labels";
 import { createCollection, deleteBookmark, updateBookmark, updateStatus } from "../../lib/library";
@@ -20,6 +22,7 @@ export default function BookmarkScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { items, collections } = useLibrary();
+  const { forBookmark, remove: removeReminder } = useReminders();
   const [edit, setEdit] = useState<{ title: string; notes: string } | null>(null);
   const [newCollection, setNewCollection] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -47,6 +50,7 @@ export default function BookmarkScreen() {
     { text: "Delete", style: "destructive", onPress: () => { change(deleteBookmark(bookmark.id)); router.dismissTo("/"); } },
   ]);
 
+  const reminder = forBookmark(bookmark.id);
   const match = () => router.push(`/capture/change?bookmarkId=${bookmark.id}`);
 
   return (
@@ -73,7 +77,15 @@ export default function BookmarkScreen() {
       </View>
 
       <Section title="Status">
-        <View style={styles.wrap}>{STATUSES.map(([status, icon]) => <Chip key={status} icon={icon} label={STATUS_LABELS[status]} selected={bookmark.status === status} onPress={() => change(updateStatus(item, status))} />)}</View>
+        <View style={styles.wrap}>{STATUSES.map(([status, icon]) => <Chip key={status} icon={icon} label={STATUS_LABELS[status]} selected={bookmark.status === status || (status === "backlog" && bookmark.status === "scheduled")} onPress={() => change(updateStatus(item, status))} />)}</View>
+      </Section>
+
+      <Section title="Reminder">
+        {reminder && <Text style={text.body}>{reminderLabel(remindAt(reminder), new Date())}</Text>}
+        <View style={{ flexDirection: "row", gap: space.sm }}>
+          <Button style={{ flex: 1 }} icon="bell" label={reminder ? "Change" : "Remind me to watch it"} onPress={() => router.push(`/remind/${bookmark.id}`)} />
+          {reminder && <Button style={{ flex: 1 }} label="Remove" onPress={() => change(removeReminder(bookmark.id))} />}
+        </View>
       </Section>
 
       <Section title="Collections">

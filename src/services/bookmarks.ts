@@ -307,10 +307,10 @@ export const bookmarkService = {
   /**
    * Update bookmark status, setting watched_at when first marked done
    */
-  async updateStatus(id: string, status: Bookmark['status']): Promise<Bookmark> {
+  async updateStatus(id: string, status: Bookmark['status'], scheduledAt?: string): Promise<Bookmark> {
     const current = await this.getBookmark(id);
     const updates = buildLifecycleUpdate(current, status, new Date());
-    return this.updateBookmark(id, updates);
+    return this.updateBookmark(id, scheduledAt ? { ...updates, scheduled_at: scheduledAt } : updates);
   },
 
   /**

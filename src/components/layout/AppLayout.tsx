@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Outlet, useNavigate } from "react-router-dom";
 import { HowItWorksButton } from "@/components/HowItWorksButton";
+import { ReminderAlerts } from "@/components/schedules/ReminderAlerts";
 import { TopNav } from "./TopNav";
 
 export function AppLayout() {
@@ -36,6 +37,7 @@ export function AppLayout() {
 
   return (
     <div className="min-h-screen bg-background" id="main-scroll-container">
+      <ReminderAlerts />
       <TopNav onSearchClick={() => navigate("/search")} />
       {!isOnline && (
         <div

@@ -1,8 +1,8 @@
 import { useEffect, useState, useRef } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useLocation, useParams, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
-  ArrowLeft, Play, Check, Trash2, Edit2,
+  ArrowLeft, Bell, Play, Check, Trash2, Edit2,
   Tag, ExternalLink, Save, X,
   FileText, Download, Upload, Loader2, Star,
   Globe, Lock, Unlock, Copy, Plus,
@@ -10,6 +10,9 @@ import {
 } from "lucide-react";
 import { format } from "date-fns";
 import { bookmarkGenres } from "@watchmarks/shared/library";
+import { remindAt, reminderLabel } from "@watchmarks/shared/reminders";
+import { QuickScheduleSheet } from "@/components/schedules/QuickScheduleSheet";
+import { useReminders } from "@/hooks/useReminders";
 import { buildBookmarkDeepLink } from "@watchmarks/shared/deep-links";
 import { useWatchProviders } from "@/hooks/useWatchProviders";
 import { useTmdbSearch } from "@/hooks/useTmdbSearch";
@@ -110,6 +113,14 @@ const BookmarkDetail = () => {
   const [resolutionPickerOpen, setResolutionPickerOpen] = useState(false);
   const [isOpeningWatch, setIsOpeningWatch] = useState(false);
   const [activeTab, setActiveTab] = useState<Tab>("overview");
+  const location = useLocation();
+  const [reminderOpen, setReminderOpen] = useState(() => Boolean((location.state as { offerReminder?: boolean } | null)?.offerReminder));
+  const closeReminder = (open: boolean) => {
+    setReminderOpen(open);
+    // Otherwise a reload would ask again.
+    if (!open && location.state) navigate(location.pathname, { replace: true, state: null });
+  };
+  const { forBookmark, remove: removeReminder } = useReminders();
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const attachFileRef = useRef<HTMLInputElement>(null);
 
@@ -422,6 +433,7 @@ const BookmarkDetail = () => {
     }
   };
 
+  const reminder = forBookmark(bookmark.id);
   const openWatchFlow = async () => {
     setIsOpeningWatch(true);
     try {
@@ -492,7 +504,7 @@ const BookmarkDetail = () => {
       </div>
 
       {/* ── ACTION ROW ── */}
-      <div className="px-4 md:px-8 py-4 flex items-center gap-2.5 border-b border-white/[0.06]">
+      <div className="px-4 md:px-8 py-4 flex flex-wrap items-center gap-2.5 border-b border-white/[0.06]">
         {/* Primary CTA — Von Restorff: only white-filled element in the row */}
         <button
           type="button"
@@ -529,6 +541,19 @@ const BookmarkDetail = () => {
           }`}
         >
           <Check className="w-4 h-4" />
+        </button>
+
+        {/* Reminder */}
+        <button
+          type="button"
+          onClick={() => setReminderOpen(true)}
+          title={reminder ? "Change the reminder" : "Remind me to watch it"}
+          aria-label={reminder ? "Change the reminder" : "Remind me to watch it"}
+          className={`w-10 h-10 rounded-full border-2 flex items-center justify-center transition-colors shrink-0 ${
+            reminder ? "border-[#C8A96B] text-[#C8A96B]" : "border-white/40 text-white/70 hover:border-white hover:text-white"
+          }`}
+        >
+          <Bell className="w-4 h-4" />
         </button>
 
         {/* Love it — maps to 5-star rating */}
@@ -628,6 +653,20 @@ const BookmarkDetail = () => {
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+
+      {reminder && (
+        <div className="flex items-center gap-3 px-4 md:px-8 py-2.5 text-sm border-b border-white/[0.06]">
+          <span className="text-[#C8A96B]">Reminder: {reminderLabel(remindAt(reminder), new Date())}</span>
+          <button
+            type="button"
+            className="min-h-[36px] text-white/55 hover:text-white"
+            onClick={() => void removeReminder(bookmark.id).catch(() => toast({ title: "The reminder could not be removed", description: "Please try again.", variant: "destructive" }))}
+          >
+            Remove
+          </button>
+        </div>
+      )}
+      <QuickScheduleSheet bookmark={bookmark} open={reminderOpen} onOpenChange={closeReminder} />
 
       {/* ── TAB BAR ── */}
       <div className="flex items-center border-b border-white/[0.08] px-4 md:px-8">

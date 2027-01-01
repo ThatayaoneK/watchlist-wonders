@@ -69,12 +69,15 @@ export function Glow() {
   return <LinearGradient pointerEvents="none" colors={["rgba(229,9,20,0.16)", "rgba(229,9,20,0.04)", "rgba(229,9,20,0)"]} style={styles.glow} />;
 }
 
-export function ScreenHeader({ title, detail }: { title: string; detail?: string }) {
+export function ScreenHeader({ title, detail, children }: { title: string; detail?: string; children?: ReactNode }) {
   const insets = useSafeAreaInsets();
   return (
     <View style={[styles.header, { paddingTop: insets.top + space.lg }]}>
-      <Text accessibilityRole="header" style={text.screen}>{title}</Text>
-      {detail && <Text style={text.muted}>{detail}</Text>}
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text accessibilityRole="header" style={text.screen}>{title}</Text>
+        {detail && <Text style={text.muted}>{detail}</Text>}
+      </View>
+      {children}
     </View>
   );
 }
@@ -122,7 +125,7 @@ const styles = StyleSheet.create({
   card: { padding: space.lg, gap: space.md, borderRadius: 12, backgroundColor: color.card, borderWidth: 1, borderColor: color.hairline },
   section: { gap: space.md },
   glow: { position: "absolute", top: 0, left: 0, right: 0, height: 260 },
-  header: { paddingHorizontal: space.lg, paddingBottom: space.md, gap: 2 },
+  header: { flexDirection: "row", alignItems: "center", paddingHorizontal: space.lg, paddingBottom: space.md, gap: space.md },
   message: { alignItems: "center", justifyContent: "center", gap: space.md, padding: 32, flexGrow: 1 },
   messageIcon: { width: 64, height: 64, borderRadius: 32, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(200,169,107,0.12)" },
   messageTitle: { color: color.text, fontSize: 18, fontFamily: font.bold, textAlign: "center" },

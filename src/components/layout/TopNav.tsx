@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { Search, X, ChevronDown, Sparkles, Loader2, Check, Plus } from "lucide-react";
+import { Bell, Search, X, ChevronDown, Sparkles, Loader2, Check, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useAuth } from "@/contexts/AuthContext";
 import { useAvatar } from "@/hooks/useAvatar";
+import { useReminders } from "@/hooks/useReminders";
 import { BottomNav } from "@/components/layout/BottomNav";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
@@ -31,6 +32,25 @@ const primaryLinks: Array<{ href: string; label: string; exact?: boolean }> = [
 ];
 
 const moreLinks: Array<{ href: string; label: string }> = [];
+
+/** Top right on every page. The number is how many reminders went off and were not dealt with. */
+function NotificationBell() {
+  const { count } = useReminders();
+  return (
+    <Link
+      to="/notifications"
+      aria-label={count ? `Notifications, ${count} new` : "Notifications"}
+      className="relative w-10 h-10 shrink-0 rounded-full flex items-center justify-center border border-white/[0.06] bg-white/[0.03] text-white/70 backdrop-blur-xl transition-all duration-200 hover:bg-white/[0.07] hover:text-white"
+    >
+      <Bell className="w-[18px] h-[18px]" />
+      {count > 0 && (
+        <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-primary text-white text-[10px] font-bold leading-[18px] text-center">
+          {count > 9 ? "9+" : count}
+        </span>
+      )}
+    </Link>
+  );
+}
 
 export function TopNav({ notificationCount = 0, onSearchClick, leftContent, vaultedCount = 0 }: TopNavProps) {
   const [scrolled, setScrolled] = useState(false);
@@ -267,6 +287,9 @@ export function TopNav({ notificationCount = 0, onSearchClick, leftContent, vaul
               Add
             </Button>
 
+            {/* Notifications */}
+            {user && <NotificationBell />}
+
             {/* Avatar / account */}
             {user ? (
               <DropdownMenu>
@@ -328,6 +351,7 @@ export function TopNav({ notificationCount = 0, onSearchClick, leftContent, vaul
               <Sparkles className="w-3 h-3 mr-1" />
               Pick
             </Button>
+            {user && <NotificationBell />}
 
             {user && (
               <DropdownMenu>

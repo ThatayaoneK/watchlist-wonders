@@ -44,7 +44,12 @@ export function buildBookmarkPatch(stored: Record<string, unknown>, updates: Par
   for (const [key, value] of Object.entries(updates)) {
     if (value === undefined || !(EDITABLE.has(key) || (canEditMedia && (key === "type" || key === "release_year")))) continue;
     if (!isV2) patch[key] = value;
-    else if (key === "status") patch[V2_PATHS[key]] = toLibraryState(value as Bookmark["status"]);
+    else if (key === "status") {
+      patch[V2_PATHS[key]] = toLibraryState(value as Bookmark["status"]);
+      // New items have no "scheduled" state. Having a time is what makes them scheduled.
+      if (value !== "scheduled") patch["library.scheduledAt"] = null;
+      else if (toDate(updates.scheduled_at)) patch["library.scheduledAt"] = toDate(updates.scheduled_at);
+    }
     else if (key === "type") patch[V2_PATHS[key]] = value === "doc" ? "documentary" : value ?? "other";
     else if (key === "watched_at" || key === "last_shown_at") patch[V2_PATHS[key]] = toDate(value);
     else patch[V2_PATHS[key]] = value;

@@ -21,6 +21,8 @@ export const FEATURES = {
   // ─── Dimmed down (non-MVP) ───────────────────────────────────────────────────
   /** Public profiles, follow/unfollow, social graph, share links */
   socialFeatures: false,
+  /** "When do you want to watch it?" after saving, the bell, and a notification when it is time */
+  reminders: true,
   /** Calendar view, recurring schedules, email reminders */
   scheduling: false,
   /** Watch plans ("Friday Night Movies", plan-based recommendations) */

@@ -153,7 +153,7 @@ export function ScheduleDialog({ bookmark, open, onOpenChange, onScheduled }: Sc
       }
       if (bookmark.status !== "done") {
         try {
-          await bookmarkService.updateStatus(bookmark.id, "scheduled");
+          await bookmarkService.updateStatus(bookmark.id, "scheduled", primary.scheduled_for);
         } catch (error) {
           console.warn("Schedule created but failed to update bookmark status:", error);
         }

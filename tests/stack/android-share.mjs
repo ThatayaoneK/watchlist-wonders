@@ -172,5 +172,53 @@ await step("Find missing details fills in an old link", async () => {
   });
 });
 
+// The reminder must go off with the app in the background, without any server.
+const schedules = () => list(`users/${uid}/schedules`);
+await step("A reminder chosen while adding is set for the new item", async () => {
+  await tap("Add");
+  await tap("Paste a link or type a title");
+  shell("input text 'Reminder%sfilm'");
+  await tap("Tomorrow");
+  await see("Your phone reminds you");
+  await tap("Paste a link or type a title").catch(() => tap("Reminder film"));
+  shell("input keyevent 66");
+  const allow = await until("Android's question about notifications", () => nodes().find((node) => node.text.trim() === "Allow"));
+  shell(`input tap ${allow.x} ${allow.y}`);
+  const [reminder] = await until("the reminder", async () => (await schedules()).length && schedules());
+  const items = await list(`users/${uid}/bookmarks`);
+  const item = items.find((entry) => entry.id === reminder.bookmark_id.stringValue);
+  assert.equal(item.media.mapValue.fields.title.stringValue, "Reminder film");
+  await until("the item to be scheduled", async () => (await list(`users/${uid}/bookmarks`)).find((entry) => entry.id === item.id).library.mapValue.fields.scheduledAt?.timestampValue);
+  await until("the phone's own alarm", () => shell("dumpsys alarm").includes(`${APP}/expo.modules.notifications`) || shell("dumpsys alarm").includes("expo.modules.notifications.NOTIFICATION_EVENT"));
+});
+await step("The reminder goes off while Watchmarks is in the background", async () => {
+  const [reminder] = await schedules();
+  const at = new Date(Date.now() + 40_000).toISOString();
+  const response = await fetch(`${documents}/users/${uid}/schedules/${reminder.id}?updateMask.fieldPaths=scheduled_for`, {
+    method: "PATCH", headers: { Authorization: "Bearer owner", "content-type": "application/json" }, body: JSON.stringify({ fields: { scheduled_for: { stringValue: at } } }),
+  });
+  assert.ok(response.ok);
+  await sleep(8_000);
+  shell("input keyevent KEYCODE_HOME");
+  assert.ok(!shell("dumpsys notification --noredact").includes("Time to watch Reminder film"), "It went off too early");
+  await until("the notification", () => shell("dumpsys notification --noredact").includes("Time to watch Reminder film"), 90);
+});
+await step("Tapping the notification opens the item", async () => {
+  shell("cmd statusbar expand-notifications");
+  await sleep(1_500);
+  await tap("Time to watch Reminder film");
+  await see("Find the title");
+  await see("Reminder film");
+});
+await step("The bell counts it, and Watched takes it away", async () => {
+  shell("input keyevent KEYCODE_BACK");
+  await tap("Notifications, 1 new");
+  await see("Time to watch");
+  await tap("Watched");
+  await until("the reminder to be gone", async () => (await schedules()).length === 0);
+  const item = (await list(`users/${uid}/bookmarks`)).find((entry) => entry.media?.mapValue.fields.title.stringValue === "Reminder film");
+  assert.equal(item.library.mapValue.fields.state.stringValue, "watched");
+});
+
 writeFileSync(`${OUT}/results.txt`, `${results.join("\n")}\n`);
 writeFileSync(`${OUT}/logcat.txt`, adb("logcat", "-d", "-t", "4000"));

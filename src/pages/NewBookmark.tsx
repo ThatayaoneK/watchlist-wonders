@@ -22,7 +22,6 @@ import { getSafeErrorMessage } from "@/lib/errorMessage";
 import { ConfirmMetadataDialog, type ConfirmMetadataPayload } from "@/components/bookmarks/ConfirmMetadataDialog";
 import { CandidateGrid } from "@/components/bookmarks/CandidateGrid";
 import { CollectionPicker } from "@/features/library/components/CollectionPicker";
-import { QuickScheduleSheet } from "@/components/schedules/QuickScheduleSheet";
 import type { Bookmark } from "@/types/database";
 import { queryKeys } from "@/lib/queryKeys";
 import { FEATURES } from "@/config/features";
@@ -180,9 +179,6 @@ const NewBookmark = () => {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmInitial, setConfirmInitial] = useState<ConfirmMetadataPayload>({ url: "" });
 
-  // Schedule after save
-  const [scheduleOpen, setScheduleOpen] = useState(false);
-  const [savedBookmark, setSavedBookmark] = useState<Bookmark | null>(null);
   const manualRequestIdRef = useRef(crypto.randomUUID());
   const autoTitleRef = useRef("");
   const pickedByPersonRef = useRef(false);
@@ -236,9 +232,8 @@ const NewBookmark = () => {
       toast(savedAsDuplicateRef.current
         ? { title: "Already in your library", description: `"${bookmark.title}" was saved before.` }
         : { title: "Saved to watchlist!", description: `"${bookmark.title}" added successfully.` });
-      if (!FEATURES.scheduling) { navigate(`/b/${bookmark.id}`, { replace: true }); return; }
-      setSavedBookmark(bookmark);
-      setScheduleOpen(true);
+      // The item's page asks when to remind. Something saved before already had its chance.
+      navigate(`/b/${bookmark.id}`, { replace: true, state: { offerReminder: FEATURES.reminders && !savedAsDuplicateRef.current } });
     },
     onError: (error: unknown) => {
       setUploadProgress(0);
@@ -1035,16 +1030,6 @@ const NewBookmark = () => {
         onOpenChange={setConfirmOpen}
         initial={confirmInitial}
         onConfirm={handleConfirmMetadata}
-      />
-
-      {/* Schedule after save */}
-      <QuickScheduleSheet
-        bookmark={savedBookmark}
-        open={scheduleOpen}
-        onOpenChange={(open) => {
-          setScheduleOpen(open);
-          if (!open && savedBookmark) navigate(`/b/${savedBookmark.id}`, { replace: true });
-        }}
       />
     </div>
   );

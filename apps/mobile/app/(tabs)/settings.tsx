@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { signOut } from "firebase/auth";
 import type { DigestPreferences } from "@watchmarks/shared/database";
+import { Bell } from "../../components/Bell";
 import { Button, Card, Chip, Glow, Message, ScreenHeader, Section, text } from "../../components/ui";
 import { SocialAccounts } from "../../components/SocialAccounts";
 import { forgetPushToken, loadDigest, registerForPush, saveDigest } from "../../lib/digest";
@@ -43,7 +44,7 @@ export default function SettingsScreen() {
   return (
     <View style={{ flex: 1 }}>
       <Glow />
-      <ScreenHeader title="Settings" />
+      <ScreenHeader title="Settings"><Bell /></ScreenHeader>
       <ScrollView contentContainerStyle={styles.content}>
         <Card style={styles.profile}>
           <View style={styles.avatar}><Text style={styles.initial}>{(auth.currentUser?.email ?? "W").slice(0, 1).toUpperCase()}</Text></View>

@@ -16,7 +16,8 @@ export interface TrackedCapture { id: string; label: string; status: CaptureReco
 interface Captures {
   waiting: InboxEntry[];
   recent: TrackedCapture[];
-  save: (input: string, collectionId?: string) => Promise<void>;
+  /** Resolves with the id this save has on the server. */
+  save: (input: string, collectionId?: string) => Promise<string>;
   resend: (request: CaptureBookmarkRequest) => Promise<void>;
   retryNow: () => void;
   dismiss: (id: string) => void;
@@ -87,10 +88,12 @@ export function CaptureProvider({ uid, children }: { uid: string; children: Reac
         const url = extractSharedUrl(null, text) ?? undefined;
         const title = text.replace(/https?:\/\/\S+/g, "").trim().slice(0, 300);
         if (!url && !title) throw new Error("Paste a link or type a title.");
+        const requestId = uuid.v4();
         await add({
-          requestId: uuid.v4(), surface: "manual", clientCapturedAt: new Date().toISOString(), ...(url ? { url } : { sharedText: text.slice(0, 10_000) }),
+          requestId, surface: "manual", clientCapturedAt: new Date().toISOString(), ...(url ? { url } : { sharedText: text.slice(0, 10_000) }),
           ...(title ? { titleOverride: title } : {}), ...(collectionId ? { collectionIds: [collectionId] } : {}),
         });
+        return requestId;
       },
       resend: add,
       retryNow: () => void run(true),

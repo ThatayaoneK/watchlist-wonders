@@ -10,6 +10,7 @@ import {
   where,
   orderBy,
   limit,
+  onSnapshot,
   documentId,
   type DocumentData,
   type QueryDocumentSnapshot,
@@ -17,6 +18,7 @@ import {
 } from 'firebase/firestore';
 import { auth, db } from '@/lib/firebase';
 import type { Schedule, Bookmark } from '@/types/database';
+import { ACTIVE_REMINDER_STATES, newReminder, reminderFor } from '@watchmarks/shared/reminders';
 import { normalizeBookmark } from '@/services/bookmarkNormalizer';
 
 type ScheduleWithBookmark = Schedule & { bookmarks: Bookmark };
@@ -91,6 +93,33 @@ export const scheduleService = {
     );
     const snap = await getDocs(q);
     return batchAttachBookmarks(uid, snap.docs.map(docToSchedule));
+  },
+
+  /** Every reminder that was not cancelled, live. */
+  watchActive(onItems: (items: Schedule[]) => void): () => void {
+    return onSnapshot(query(schedulesCol(getUid()), where('state', 'in', [...ACTIVE_REMINDER_STATES])),
+      (snap) => onItems(snap.docs.map(docToSchedule)),
+      (error) => console.error('[schedules] Reminders are not live', error));
+  },
+
+  async getActive(): Promise<Schedule[]> {
+    const snap = await getDocs(query(schedulesCol(getUid()), where('state', 'in', [...ACTIVE_REMINDER_STATES])));
+    return snap.docs.map(docToSchedule);
+  },
+
+  /** Changes the reminder an item already has, or adds one. */
+  async setReminder(bookmarkId: string, watchAt: Date, offsetMinutes: number): Promise<Schedule> {
+    const existing = reminderFor(await this.getActive(), bookmarkId);
+    if (existing) {
+      return this.updateSchedule(existing.id, { scheduled_for: watchAt.toISOString(), reminder_offset_minutes: offsetMinutes, state: 'scheduled' });
+    }
+    const data = newReminder(getUid(), bookmarkId, watchAt, offsetMinutes);
+    return { id: (await addDoc(schedulesCol(getUid()), data)).id, ...data };
+  },
+
+  async removeReminders(bookmarkId: string): Promise<void> {
+    const mine = (await this.getActive()).filter((item) => item.bookmark_id === bookmarkId);
+    await Promise.all(mine.map((item) => this.deleteSchedule(item.id)));
   },
 
   /**

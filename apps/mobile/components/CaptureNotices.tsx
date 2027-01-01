@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CAPTURE_STATUS_LABELS } from "@watchmarks/shared/capture";
 import { useCaptures, type TrackedCapture } from "./CaptureProvider";
 import { useLibrary } from "./LibraryProvider";
+import { useReminders } from "./ReminderProvider";
 import { Button, text } from "./ui";
 import { color, radius, space } from "../lib/theme";
 
@@ -23,7 +24,7 @@ export function CaptureNotices({ atBottom = false }: { atBottom?: boolean }) {
   return (
     <View style={[styles.dock, { paddingBottom: (atBottom ? insets.bottom : 0) + space.sm }]} accessibilityLiveRegion="polite">
       {recent.slice(0, 3).map((item) => (
-        <Capture key={item.id} item={item} onDismiss={() => dismiss(item.id)} onOpen={() => {
+        <Capture key={item.id} item={item} onDismiss={() => dismiss(item.id)} onRemind={() => { dismiss(item.id); router.push(`/remind/${item.bookmarkId}`); }} onOpen={() => {
           dismiss(item.id);
           if (item.status === "failed") router.push("/captures");
           else if (item.status === "needs_selection" || item.status === "unresolved") router.push(`/capture/${item.status}?bookmarkId=${item.bookmarkId}`);
@@ -50,8 +51,9 @@ export function CaptureNotices({ atBottom = false }: { atBottom?: boolean }) {
   );
 }
 
-function Capture({ item, onOpen, onDismiss }: { item: TrackedCapture; onOpen: () => void; onDismiss: () => void }) {
+function Capture({ item, onOpen, onRemind, onDismiss }: { item: TrackedCapture; onOpen: () => void; onRemind: () => void; onDismiss: () => void }) {
   const { items } = useLibrary();
+  const { forBookmark } = useReminders();
   const settled = item.status === "saved" || item.status === "duplicate";
   useEffect(() => {
     if (!settled) return;
@@ -61,6 +63,7 @@ function Capture({ item, onOpen, onDismiss }: { item: TrackedCapture; onOpen: ()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settled]);
   const title = items?.find((entry) => entry.bookmark.id === item.bookmarkId)?.bookmark.title ?? item.label;
+  const offerReminder = item.status === "saved" && item.bookmarkId !== null && !forBookmark(item.bookmarkId);
   return (
     <View style={styles.card}>
       {item.status === "processing" && <ActivityIndicator color={color.primary} />}
@@ -72,6 +75,7 @@ function Capture({ item, onOpen, onDismiss }: { item: TrackedCapture; onOpen: ()
       </View>
       {item.status === "processing"
         ? <Button kind="quiet" label="Hide" onPress={onDismiss} />
+        : offerReminder ? <Button kind="quiet" icon="bell" label="Remind me" onPress={onRemind} />
         : <Button kind="quiet" label={item.status === "needs_selection" ? "Choose" : item.status === "unresolved" ? "Find title" : item.status === "failed" ? "Details" : "Open"} onPress={onOpen} />}
     </View>
   );
