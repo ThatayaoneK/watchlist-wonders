@@ -74,6 +74,16 @@ export function extractSharedUrl(urlValue?: string | null, textValue?: string | 
   return null;
 }
 
+/** The link in what a person typed or pasted, also without its https://. Null means that it is a title. */
+export function typedLink(text: string): string | null {
+  const value = text.trim();
+  return extractSharedUrl(null, value)
+    ?? (/^(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\/\S*$/i.test(value) || /^www\.[a-z0-9-]+\.[a-z.]{2,}$/i.test(value) ? extractSharedUrl(`https://${value}`) : null);
+}
+
+/** The page that names exactly one title, so that saving it can't end in another one with the same name. */
+export const titlePage = (title: { mediaType: "movie" | "tv"; tmdbId: number }): string => `https://www.themoviedb.org/${title.mediaType}/${title.tmdbId}`;
+
 export function normalizeSharedUrl(value: string): string {
   const parsed = new URL(value.trim());
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
@@ -120,6 +130,8 @@ export const CaptureBookmarkRequestSchema = z.object({
   sharedTitle: z.string().max(500).optional(),
   /** A title the person typed. It always wins over extracted titles. */
   titleOverride: z.string().trim().min(1).max(300).optional(),
+  /** The person saw the possible titles and none was right, so what they typed is kept and not looked up. */
+  asTyped: z.literal(true).optional(),
   collectionIds: z.array(CollectionIdSchema).max(MAX_BOOKMARK_COLLECTIONS).optional(),
   /** A screenshot to recognise. It is deleted once it has been looked at. */
   image: CaptureImageSchema.optional(),

@@ -17,7 +17,7 @@ interface Captures {
   waiting: InboxEntry[];
   recent: TrackedCapture[];
   /** Resolves with the id this save has on the server. */
-  save: (input: string, collectionId?: string) => Promise<string>;
+  save: (input: string, collectionId?: string, options?: { /** What to call it until it is saved. */ label?: string; /** Keeps a title as it was typed, without looking it up. */ asTyped?: boolean }) => Promise<string>;
   resend: (request: CaptureBookmarkRequest) => Promise<void>;
   retryNow: () => void;
   dismiss: (id: string) => void;
@@ -94,7 +94,7 @@ export function CaptureProvider({ uid, children }: { uid: string; children: Reac
     const add = async (request: CaptureBookmarkRequest) => { await inbox.add(request); void run(); };
     return {
       waiting, recent, told, setTold,
-      save: async (input, collectionId) => {
+      save: async (input, collectionId, { label, asTyped } = {}) => {
         const text = input.trim();
         const url = extractSharedUrl(null, text) ?? undefined;
         const title = text.replace(/https?:\/\/\S+/g, "").trim().slice(0, 300);
@@ -104,7 +104,7 @@ export function CaptureProvider({ uid, children }: { uid: string; children: Reac
         const requestId = uuid.v4();
         await add({
           requestId, surface: "manual", clientCapturedAt: new Date().toISOString(), ...(url ? { url } : {}), ...(!url || isCaption ? { sharedText: text.slice(0, 10_000) } : {}),
-          ...(title && !isCaption ? { titleOverride: title } : {}), ...(collectionId ? { collectionIds: [collectionId] } : {}),
+          ...(title && !isCaption ? { titleOverride: title } : {}), ...(label ? { sharedTitle: label.slice(0, 500) } : {}), ...(asTyped ? { asTyped } : {}), ...(collectionId ? { collectionIds: [collectionId] } : {}),
         });
         return requestId;
       },

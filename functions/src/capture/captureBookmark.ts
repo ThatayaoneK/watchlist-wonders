@@ -10,10 +10,10 @@ import {
 } from "@watchmarks/shared";
 import { incrementMetric } from "../admin/metrics";
 import { extractionSecrets, runExtraction, toMatchCandidate } from "../enrich";
-import { listedTitles, type Extraction, type ExtractionInput } from "../extraction";
+import { listedTitles, typedExtraction, type Extraction, type ExtractionInput } from "../extraction";
 import { isPost, keepPost } from "../posts/record";
 import { postIdFor, postRef, readTitles } from "../posts/store";
-import { buildBookmark, candidateKey, matchedKey, parseCandidates, unionCollections } from "./bookmarkFields";
+import { buildBookmark, candidateKey, isTypedOnly, matchedKey, parseCandidates, unionCollections } from "./bookmarkFields";
 import { captureBookmarkId, findExistingBookmark, identityRef, readIdentityOwner } from "./deduplicate";
 import { enqueueCapture, type CaptureJob } from "./enqueue";
 import { CAPTURE_LEASE_MS, claimDecision } from "./jobLease";
@@ -53,7 +53,8 @@ export async function finishCapture(job: CaptureJob, extract: Extract = runExtra
   const origin = job.origin?.media ? job.origin : null;
   const known = capture.titleOverride ? null : await knownList(uid, captureId, capture.dedupeUrl, capture.collectionIds);
   if (known) return known;
-  const extraction = await extract({
+  const asTyped = isTypedOnly(capture);
+  const extraction = asTyped ? typedExtraction(capture.titleOverride!) : await extract({
     url: capture.url,
     text: capture.sharedText,
     title: capture.typedTitle === capture.sharedTitle ? null : capture.sharedTitle,
@@ -70,9 +71,9 @@ export async function finishCapture(job: CaptureJob, extract: Extract = runExtra
   const keys = [
     ...linkKeys.map((key) => `url:${key}`),
     ...(titleKey ? [titleKey] : []),
-    ...(!linkKeys.length ? [`text:${capture.fingerprint}`] : []),
+    ...(!linkKeys.length ? [`${asTyped ? "typed" : "text"}:${capture.fingerprint}`] : []),
   ];
-  const bookmarkId = captureBookmarkId({ url: resolvedKey ?? capture.dedupeUrl, title: capture.fingerprint, titleKey });
+  const bookmarkId = captureBookmarkId({ url: resolvedKey ?? capture.dedupeUrl, title: asTyped ? `typed:${capture.fingerprint}` : capture.fingerprint, titleKey });
   const post = isPost(capture, extraction) ? {
     uid, captureId, url: capture.url, fingerprint: capture.fingerprint, resolvedKey: resolvedKey ?? capture.dedupeUrl, sharedText: capture.sharedText, extraction, collectionIds: capture.collectionIds,
   } : null;
@@ -126,7 +127,7 @@ function responseFor(
   captureId: string,
   capture: ReturnType<typeof normalizeCaptureRequest>,
 ): CaptureBookmarkResponse {
-  if (bookmark.resolution?.status === "matched") return { status: "saved", bookmarkId, captureId };
+  if (bookmark.resolution?.status === "matched" || isTypedOnly(capture)) return { status: "saved", bookmarkId, captureId };
   const candidates = parseCandidates(bookmark.resolution?.candidates);
   if (candidates.length) return { status: "needs_selection", bookmarkId, captureId, candidates };
   return { status: "unresolved", bookmarkId, captureId, draft: { url: capture.url, title: capture.sharedTitle, text: capture.sharedText } };

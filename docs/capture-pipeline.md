@@ -65,3 +65,9 @@ Each saved source and each matched title owns one key document at `users/{uid}/c
 ## Items saved before this pipeline
 
 `retroactivePipeline` (every 4 hours, 100 items a run) looks up each older item once: it brings the item to the v2 shape, keeps the original in `bookmarkMigrationBackups`, reads its link and fills in the title, genres and poster. "Find missing details" in the library does the same at once through `retryExtraction`. An item without a confident match keeps its own title and picture. Titles the person confirmed only get missing details added, and items kept as a link are skipped by the scheduled run. `resolution.version` 2 marks an item that has been looked up.
+
+## Titles typed by hand
+
+The app's Add screen and the website's `/new` look a typed title up with `searchTitles` and save nothing until the person picks. A picked title is saved by its TMDB page (`titlePage`), so it can't end as another title with the same name. When none is right, the request carries `asTyped: true`: the title is kept as written, is not looked up, and is not asked about again. Without a connection there is nothing to search in, so the app queues the typed title as before.
+
+`asTyped` needs the backend first. An older one refuses the request.

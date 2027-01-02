@@ -183,6 +183,15 @@ export async function officialComments(url: string, deps: ExtractionDeps): Promi
 export const commentsReadable = (url: string | null, youtubeApiKey: string | null): boolean => Boolean(youtubeApiKey && url && youtubeVideoId(url));
 
 /** The one extraction path used by every capture method, preview and retry. */
+/** A title exactly as a person typed it, without looking anything up. */
+export const typedExtraction = (title: string): Extraction => ({
+  source: {
+    caption: null, platform: "generic", kind: "social_post", url: "", canonicalUrl: null, externalId: null, title, author: null,
+    description: null, thumbnailUrl: null, durationSeconds: null, publishedAt: null,
+  },
+  status: "unresolved", candidates: [], confidence: 0, incomplete: false,
+});
+
 export async function extractContent(input: ExtractionInput, deps: ExtractionDeps): Promise<Extraction> {
   const fetcher = deps.fetcher ?? safeFetcher;
   const shareSignals = signalsFromShareText(input.text ?? null, input.title ?? null);

@@ -141,6 +141,10 @@ export function resolutionFields(extraction: Extraction): BookmarkV2["resolution
   };
 }
 
+/** True for a title that is saved as the person typed it, because none that was found is right. */
+export const isTypedOnly = (capture: Pick<NormalizedCapture, "asTyped" | "titleOverride" | "url">): boolean =>
+  Boolean(capture.asTyped && capture.titleOverride && !capture.url);
+
 export function buildBookmark(input: {
   uid: string;
   captureId: string;
@@ -171,7 +175,8 @@ export function buildBookmark(input: {
       ...sourceFields(extraction.source),
     },
     media: { ...media, title: asksForMatch ? media.title : typed ?? media.title },
-    resolution: resolutionFields(extraction),
+    // The person already said that no title fits, so this does not ask for one again.
+    resolution: { ...resolutionFields(extraction), ...(isTypedOnly(capture) ? { selectedBy: "manual" as const } : {}) },
     library: {
       state: "saved", scheduledAt: null, progressPercent: 0, priority: 100, queueState: "queued",
       tags: [], moodTags: [], notes: null, rating: null, review: null, watchedAt: null, lastShownAt: null, shownCount: 0,
