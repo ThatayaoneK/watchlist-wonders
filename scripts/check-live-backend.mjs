@@ -68,12 +68,12 @@ try {
       capture = (await db.doc(`users/${uid}/captures/${captureId}`).get()).data();
     }
     const ref = db.doc(`users/${uid}/bookmarks/${capture?.response?.bookmarkId}`);
-    const poster = (await call("searchTitles", { query: "Parasite", year: 2019 })).body.result?.candidates?.find((item) => item.title === "Parasite")?.posterUrl;
+    const poster = (await call("searchTitles", { query: "Knives Out", year: 2019 })).body.result?.candidates?.find((item) => item.title === "Knives Out")?.posterUrl;
     const data = Buffer.from(await (await fetch(poster)).arrayBuffer()).toString("base64");
     const answer = await call("retryExtraction", { bookmarkId: ref.id, image: { mimeType: "image/jpeg", data } });
     const item = (await ref.get()).data();
     const names = [item?.media?.title, ...(answer.body.result?.candidates ?? []).map((candidate) => candidate.title)];
-    report(names.includes("Parasite") && item?.source?.platform === "tiktok", `A screenshot added to a TikTok: first ${capture?.status}, then ${answer.status} ${answer.body.result?.status ?? answer.body.error?.message}, "${item?.media?.title}", from ${item?.source?.platform}`);
+    report(names.includes("Knives Out") && item?.source?.platform === "tiktok", `A screenshot added to a TikTok: first ${capture?.status}, then ${answer.status} ${answer.body.result?.status ?? answer.body.error?.message}, "${item?.media?.title}", from ${item?.source?.platform}`);
   }
   // This trailer names no year, and there are several films called Dune, so the person has to choose.
   const unclear = await call("enrich", { url: "https://www.youtube.com/watch?v=n9xhJrPXop4" });
