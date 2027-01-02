@@ -94,11 +94,16 @@ export default {
           "0%": { opacity: "0" },
           "100%": { opacity: "1" },
         },
+        searching: {
+          from: { transform: "translateX(-100%)" },
+          to: { transform: "translateX(250%)" },
+        },
       },
       animation: {
         "accordion-down": "accordion-down 0.2s ease-out",
         "accordion-up": "accordion-up 0.2s ease-out",
         "fade-up": "fade-up 350ms cubic-bezier(0.16, 1, 0.3, 1) both",
+        searching: "searching 1.3s ease-in-out infinite",
         "fade-in": "fade-in 200ms cubic-bezier(0.16, 1, 0.3, 1) both",
       },
       fontFamily: {
