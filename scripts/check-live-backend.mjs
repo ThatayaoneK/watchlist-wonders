@@ -58,6 +58,23 @@ try {
     const kept = (await db.collection("captureJobs").where("uid", "==", uid).get()).docs.some((job) => job.get("request.image"));
     report(item?.media?.title === "The Menu" && !kept, `A shared picture: accepted ${accepted.status}, ${capture?.status}, "${item?.media?.title}", ${Math.round((Date.now() - started) / 1000)} s, picture kept ${kept}`);
   }
+  if (health.pictures) {
+    // TikTok gives no caption, so the person adds a screenshot to what they saved.
+    const captureId = randomUUID();
+    await call("captureBookmark", { requestId: captureId, url: "https://www.tiktok.com/@netflix/video/7267981440497782058", surface: "web_paste", clientCapturedAt: new Date().toISOString() });
+    let capture;
+    for (let i = 0; i < 30 && (!capture || capture.status === "processing"); i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      capture = (await db.doc(`users/${uid}/captures/${captureId}`).get()).data();
+    }
+    const ref = db.doc(`users/${uid}/bookmarks/${capture?.response?.bookmarkId}`);
+    const poster = (await call("searchTitles", { query: "Parasite", year: 2019 })).body.result?.candidates?.find((item) => item.title === "Parasite")?.posterUrl;
+    const data = Buffer.from(await (await fetch(poster)).arrayBuffer()).toString("base64");
+    const answer = await call("retryExtraction", { bookmarkId: ref.id, image: { mimeType: "image/jpeg", data } });
+    const item = (await ref.get()).data();
+    const names = [item?.media?.title, ...(answer.body.result?.candidates ?? []).map((candidate) => candidate.title)];
+    report(names.includes("Parasite") && item?.source?.platform === "tiktok", `A screenshot added to a TikTok: first ${capture?.status}, then ${answer.status} ${answer.body.result?.status ?? answer.body.error?.message}, "${item?.media?.title}", from ${item?.source?.platform}`);
+  }
   // This trailer names no year, and there are several films called Dune, so the person has to choose.
   const unclear = await call("enrich", { url: "https://www.youtube.com/watch?v=n9xhJrPXop4" });
   report(unclear.body.result?.matchCandidates?.some((item) => item.title === "Dune"), `A trailer that fits several titles: ${unclear.body.result?.resolutionStatus}, ${unclear.body.result?.matchCandidates?.length} offered`);

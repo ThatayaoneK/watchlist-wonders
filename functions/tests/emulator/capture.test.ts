@@ -170,4 +170,34 @@ describe("choosing and correcting a title", () => {
     expect(saved.get("media.title")).toBe("Title 50");
     expect(saved.get("source.author")).toBe("Someone");
   });
+
+  it("finds the title of a saved link in a picture, and keeps where it came from", async () => {
+    const url = "https://www.tiktok.com/@a/video/7300000000000000001";
+    const { bookmarkId } = await finishCapture(job(share(url)), returns("unresolved")) as { bookmarkId: string };
+    const before = (await bookmarks())[0].get("source");
+    const image = { mimeType: "image/jpeg" as const, data: "/9j/AAAA" };
+    const looked: unknown[] = [];
+    const look = (answer: Extract): Extract => async (input) => { looked.push(input); return answer(input); };
+
+    const offer = await retryBookmark(uid, bookmarkId, look(returns("needs_selection", [title(70, "A", 0.7), title(71, "B", 0.7)])), undefined, image);
+    expect(offer).toMatchObject({ status: "needs_selection" });
+    // A second picture that shows nothing takes no offered title away.
+    expect(await retryBookmark(uid, bookmarkId, look(returns("unresolved")), undefined, image)).toEqual({ status: "unresolved", candidates: [] });
+    expect((await bookmarks())[0].get("resolution.candidates")).toHaveLength(2);
+
+    expect(await retryBookmark(uid, bookmarkId, look(returns("matched", [title(72)])), undefined, image)).toMatchObject({ status: "matched" });
+    const [saved] = await bookmarks();
+    expect(saved.get("media.title")).toBe("Title 72");
+    expect(saved.get("source")).toEqual({ ...before, canonicalUrl: "https://www.themoviedb.org/movie/72" });
+    expect(looked).toEqual([{ image }, { image }, { image }]);
+    expect(JSON.stringify(saved.data())).not.toContain(image.data);
+  });
+
+  it("asks to try again when the picture can't be looked at, and leaves the save as it was", async () => {
+    const { bookmarkId } = await finishCapture(job(share("https://example.com/p")), returns("unresolved")) as { bookmarkId: string };
+    const before = (await bookmarks())[0].data();
+    const busy: Extract = async () => ({ ...extraction(null, "unresolved"), incomplete: true });
+    await expect(retryBookmark(uid, bookmarkId, busy, undefined, { mimeType: "image/jpeg", data: "/9j/AAAA" })).rejects.toMatchObject({ code: "unavailable" });
+    expect((await bookmarks())[0].data()).toEqual(before);
+  });
 });

@@ -322,6 +322,8 @@ export interface SelectTitleResponse { ok: true; status: "saved" | "duplicate" |
 
 export const RetryExtractionRequestSchema = z.object({
   bookmarkId: z.string().min(1).max(128),
+  /** A screenshot of the post. It is looked at instead of the link, and not kept. */
+  image: CaptureImageSchema.optional(),
 }).strict();
 export const RetryExtractionResponseSchema = z.object({
   status: z.enum(["matched", "needs_selection", "unresolved", "confirmed"]),
