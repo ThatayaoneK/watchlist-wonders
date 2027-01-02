@@ -193,6 +193,15 @@ describe("choosing and correcting a title", () => {
     expect(JSON.stringify(saved.data())).not.toContain(image.data);
   });
 
+  it("leaves an item alone that was kept as a link while the search was still going", async () => {
+    const { bookmarkId } = await finishCapture(job(share("https://example.com/q")), returns("unresolved")) as { bookmarkId: string };
+    const slow: Extract = async (input) => { await rejectTitles(uid, bookmarkId); return returns("matched", [title(80)])(input); };
+    expect(await retryBookmark(uid, bookmarkId, slow)).toEqual({ status: "unresolved", candidates: [] });
+    expect((await bookmarks())[0].get("resolution")).toMatchObject({ status: "unresolved", selectedBy: "manual" });
+    // Asking again later is a new wish.
+    expect(await retryBookmark(uid, bookmarkId, returns("matched", [title(80)]))).toMatchObject({ status: "matched" });
+  });
+
   it("asks to try again when the picture can't be looked at, and leaves the save as it was", async () => {
     const { bookmarkId } = await finishCapture(job(share("https://example.com/p")), returns("unresolved")) as { bookmarkId: string };
     const before = (await bookmarks())[0].data();

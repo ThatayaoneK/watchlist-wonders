@@ -248,6 +248,8 @@ export async function retryBookmark(uid: string, bookmarkId: string, extract: Ex
     const value = snapshot.data();
     if (!value) throw new HttpsError("not-found", "Bookmark not found.");
     if (value.resolution?.selectedBy === "user") return { status: "confirmed" as const, candidates: parseCandidates(value.resolution.candidates) };
+    // "Keep as a link" was chosen while this was still looking.
+    if (value.resolution?.selectedBy === "manual" && old.resolution?.selectedBy !== "manual") return { status: "unresolved" as const, candidates: [] };
     const previous = matchedKey(value);
     // A link that can't be read now says nothing against the title found earlier.
     // Several possible titles are offered for review, and the known one stays until the person picks.
