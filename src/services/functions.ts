@@ -2,7 +2,7 @@ import { httpsCallable } from "firebase/functions";
 import { fbFunctions } from "@/lib/firebase";
 import { withoutUndefined } from "@watchmarks/shared/capture";
 import type {
-  CaptureMatchCandidate, RetryExtractionResponse, SelectTitleResponse, SocialLinkCodeResponse, SocialPlatform,
+  CaptureImage, CaptureMatchCandidate, RetryExtractionResponse, SelectTitleResponse, SocialLinkCodeResponse, SocialPlatform,
   SocialStatusResponse, TitleSearchRequest, TitleSearchResponse,
 } from "@watchmarks/shared/capture";
 import type { ReadPostRequest, ReadPostResponse, ReviewPostRequest, ReviewPostResponse } from "@watchmarks/shared/posts";
@@ -33,7 +33,8 @@ export const skipResolutionSelection = async (bookmarkId: string): Promise<void>
   await selectResolutionCandidate(bookmarkId, "skipped");
 };
 
-export const retryExtraction = (bookmarkId: string): Promise<RetryExtractionResponse> => call("retryExtraction", { bookmarkId });
+/** Reads the saved link again, or looks for the title in a screenshot of it. */
+export const retryExtraction = (bookmarkId: string, image?: CaptureImage): Promise<RetryExtractionResponse> => call("retryExtraction", { bookmarkId, image });
 
 /** Reads a saved post again, or reads text that was pasted for it. */
 export const readPost = (request: ReadPostRequest): Promise<ReadPostResponse> => call("readPost", request);

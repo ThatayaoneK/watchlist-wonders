@@ -33,9 +33,10 @@ Scores retain title, year, and media-type components for diagnosis. Provider fix
 
 ## When the text does not name the title
 
-With a `GEMINI_API_KEY`, a link whose text gives no certain match is also looked at (`functions/src/extraction/recognise.ts`). Gemini gets the post's public cover picture and caption, or for YouTube the first 150 seconds of the public video. Instagram, Facebook and TikTok do not offer the video itself, so only their cover is used. TikTok's official oEmbed answer no longer has a caption or cover (checked 2026-12-31), so a TikTok link without shared text stays unidentified. Nothing is downloaded around a login or a block.
+With a `GEMINI_API_KEY`, a link whose text gives no certain match is also looked at (`functions/src/extraction/recognise.ts`). Gemini gets the post's public cover picture and caption, or for YouTube the first 150 seconds of the public video. Instagram, Facebook and TikTok do not offer the video itself, so only their cover is used. TikTok's official oEmbed answer no longer has a caption or cover (checked 2026-12-31), and its embed page is an empty player (checked 2027-01-02), so a TikTok link without shared text stays unidentified until a screenshot is added. Nothing is downloaded around a login or a block.
 
 - A screenshot shared from Android goes the same way, for posts that no link can describe. The phone makes it a JPEG of at most 1280 pixels and keeps it until the server has it. The server stores it only in the capture job and deletes it when the job ends.
+- A screenshot can also be added to an item that has no title yet ("Add screenshot", in the app and on the website). `retryExtraction` then looks at the picture instead of the link and keeps nothing of it. A picture without a title changes nothing.
 - The answer is only a suggestion of a name. Every title is looked up on TMDB, and details always come from there.
 - It is matched automatically only when the post itself names one title, in writing or speech, and TMDB has exactly that title. A title known from a scene or an actor is offered as a choice.
 - A named title that TMDB lacks is accepted when exactly one English Wikipedia article has that name and says it is a film or series of that year. Such an item has no genres and `resolution.provider` is null.

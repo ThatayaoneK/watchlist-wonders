@@ -217,7 +217,7 @@ export async function lookUpOldBookmark(uid: string, bookmarkId: string, data: D
 export async function retryBookmark(uid: string, bookmarkId: string, extract: Extract = runExtraction, client?: TmdbClient, image: CaptureImage | null = null): Promise<RetryExtractionResponse> {
   const ref = bookmarkRef(uid, bookmarkId);
   const old = await upgradeBookmark(uid, bookmarkId);
-  if (lacksDetails(old)) {
+  if (!image && lacksDetails(old)) {
     await fillDetails(uid, bookmarkId, old, client ?? deployedClient());
     return { status: old.resolution.selectedBy === "user" ? "confirmed" : "matched", candidates: parseCandidates(old.resolution.candidates) };
   }

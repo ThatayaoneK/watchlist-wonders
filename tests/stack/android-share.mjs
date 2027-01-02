@@ -252,8 +252,15 @@ await step("Tapping the notification opens the item", async () => {
 });
 await step("Find the title searches at once and says how it ended", async () => {
   await tap("Find the title");
-  await see("The search finished", 60);
+  await see("No title found", 60);
   await see("Search again");
+});
+await step("Add screenshot sends a picture from the phone, and says how it ended", async () => {
+  await tap("Add screenshot");
+  // Android's own picker names its pictures like this.
+  await tap("Photo taken on");
+  // The test server has no model to look at pictures, so this is the answer for a picture without a title.
+  await see("Nothing in the screenshot", 60);
   shell("input keyevent KEYCODE_BACK");
   await see("Find the title");
 });

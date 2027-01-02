@@ -70,6 +70,18 @@ await temporaryPerson(async ({ email, password, library, picture, exists }) => {
       report(true, `Similar titles: ${await similar.count()}`);
     }
 
+    await page.goto(`${SITE}/share-target?text=${encodeURIComponent("https://www.tiktok.com/@netflix/video/7267981440497782058")}`);
+    let tiktok;
+    for (let tries = 0; !tiktok && tries < 45; tries++) { await page.waitForTimeout(1_000); tiktok = (await library()).find((item) => item.source?.platform === "tiktok"); }
+    await page.goto(`${SITE}/b/${tiktok.id}`);
+    await page.getByRole("button", { name: "Find the title" }).click({ timeout: 20_000 });
+    await page.getByText("No title found").waitFor({ timeout: 60_000 });
+    const poster = Buffer.from(await (await fetch("https://image.tmdb.org/t/p/w780/v31MsWhF9WFh7Qooq6xSBbmJxoG.jpg")).arrayBuffer());
+    await page.getByLabel("Screenshot").setInputFiles({ name: "screenshot.jpg", mimeType: "image/jpeg", buffer: poster });
+    await page.getByText(/^(Title found|The Menu)$/).first().waitFor({ timeout: 60_000 });
+    const named = (await library()).find((item) => item.id === tiktok.id);
+    report(named.media.title === "The Menu" || named.resolution.candidates?.some((item) => item.title === "The Menu"), `A screenshot added to a TikTok: ${named.resolution.status}, ${named.media.title}`);
+
     await page.goto(`${SITE}/share-target?text=${encodeURIComponent("Three to watch:\n1. Prision Break\n2. Severance\n3. Interstellar")}`);
     await page.waitForURL("**/post/**", { timeout: 60_000 });
     await page.getByRole("button", { name: "Save 3 titles" }).click({ timeout: 20_000 });
