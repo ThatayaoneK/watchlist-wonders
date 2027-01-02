@@ -5,7 +5,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Bookmark } from "@watchmarks/shared/database";
-import { browseLibrary, canLookUp, isUnresolvedBookmark, LIBRARY_SORTS, lookUpAll, lookupSummary, type LibraryFilters, type LibrarySort } from "@watchmarks/shared/library";
+import { browseLibrary, canLookUp, isUnresolvedBookmark, LIBRARY_SORTS, lookUpAll, lookupSummary, type LookupProgress, type LibraryFilters, type LibrarySort } from "@watchmarks/shared/library";
 import { episodeProgress } from "@watchmarks/shared/episodes";
 import { watchNext, type Pick } from "@watchmarks/shared/picks";
 import { Bell } from "../../components/Bell";
@@ -13,6 +13,7 @@ import { Cover, ProviderBadge } from "../../components/Cover";
 import { useDock } from "../../components/Dock";
 import { useLibrary } from "../../components/LibraryProvider";
 import { PostResults, PostsToReview } from "../../components/Posts";
+import { ProgressBar } from "../../components/SearchStatus";
 import { useSelection } from "../../components/Selection";
 import { Waiting } from "../../components/Waiting";
 import { Button, Chip, Field, Glow, IconButton, Message, text } from "../../components/ui";
@@ -160,20 +161,25 @@ export default function LibraryScreen() {
 function FindDetails({ bookmarks, onStart }: { bookmarks: Bookmark[]; onStart: () => void }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("Read the links again for titles and genres.");
+  const [progress, setProgress] = useState<LookupProgress | null>(null);
+  const [ended, setEnded] = useState<"done" | "failed" | null>(null);
   const run = async () => {
-    onStart(); setBusy(true); setMessage("Starting");
+    const ids = bookmarks.filter(canLookUp).map((item) => item.id);
+    onStart(); setBusy(true); setProgress(null); setEnded(null);
+    setMessage(`Searching ${ids.length === 1 ? "1 item" : `${ids.length} items`}. Keep Watchmarks open.`);
     try {
-      const ids = bookmarks.filter(canLookUp).map((item) => item.id);
-      setMessage(!ids.length ? "Nothing is missing." : lookupSummary(await lookUpAll(ids, retryExtraction, ({ done, total }) => setMessage(`Checked ${done} of ${total}. Keep Watchmarks open.`))));
-    } catch (error) { setMessage(errorText(error, "The lookup service didn't answer. Nothing was changed. Please try again later.")); }
+      setMessage(!ids.length ? "Nothing is missing." : lookupSummary(await lookUpAll(ids, retryExtraction, (now) => { setProgress(now); setMessage(`Checked ${now.done} of ${now.total}. Keep Watchmarks open.`); })));
+      setEnded("done");
+    } catch (error) { setMessage(errorText(error, "The lookup service didn't answer. Nothing was changed. Please try again later.")); setEnded("failed"); }
     setBusy(false);
   };
   return (
     <Pressable accessibilityRole="button" accessibilityState={{ busy, disabled: busy }} disabled={busy} onPress={() => void run()} style={({ pressed }) => [styles.attention, pressed && { opacity: 0.7 }]}>
-      <View style={styles.attentionIcon}>{busy ? <ActivityIndicator color={color.gold} /> : <Feather name="refresh-cw" size={18} color={color.gold} />}</View>
+      <View style={styles.attentionIcon}>{busy ? <ActivityIndicator color={color.gold} /> : <Feather name={ended === "failed" ? "alert-circle" : ended === "done" ? "check" : "refresh-cw"} size={18} color={ended === "failed" ? color.danger : ended === "done" ? color.success : color.gold} />}</View>
       <View style={{ flex: 1 }}>
-        <Text style={text.item}>Find missing details</Text>
-        <Text accessibilityLiveRegion="polite" style={text.muted}>{message}</Text>
+        <Text style={text.item}>{busy ? "Searching for missing details" : "Find missing details"}</Text>
+        <Text accessibilityLiveRegion="polite" style={ended === "failed" ? text.error : text.muted}>{message}</Text>
+        {busy && <View style={{ marginTop: space.sm }}><ProgressBar part={progress ? progress.done / progress.total : undefined} /></View>}
       </View>
     </Pressable>
   );

@@ -250,6 +250,13 @@ await step("Tapping the notification opens the item", async () => {
   await see("Find the title");
   await see("Reminder film");
 });
+await step("Find the title searches at once and says how it ended", async () => {
+  await tap("Find the title");
+  await see("The search finished", 60);
+  await see("Search again");
+  shell("input keyevent KEYCODE_BACK");
+  await see("Find the title");
+});
 await step("The bell counts it, and Watched takes it away", async () => {
   shell("input keyevent KEYCODE_BACK");
   await tap("Notifications, 1 new");

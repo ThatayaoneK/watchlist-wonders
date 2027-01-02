@@ -22,7 +22,7 @@ import { color, font, space } from "../../lib/theme";
 const STATUSES: Array<[Bookmark["status"], IconName]> = [["backlog", "bookmark"], ["watching", "play"], ["done", "check"], ["dropped", "slash"]];
 
 export default function BookmarkScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, found } = useLocalSearchParams<{ id: string; /** Set when a search has just found the title. */ found?: string }>();
   const router = useRouter();
   const { items, collections } = useLibrary();
   const { forBookmark, remove: removeReminder } = useReminders();
@@ -55,7 +55,7 @@ export default function BookmarkScreen() {
 
   const title = titleRef(bookmark);
   const reminder = forBookmark(bookmark.id);
-  const match = () => router.push(`/capture/change?bookmarkId=${bookmark.id}`);
+  const match = () => router.push(`/capture/change?bookmarkId=${bookmark.id}&search=1`);
 
   return (
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
@@ -69,6 +69,7 @@ export default function BookmarkScreen() {
         <View style={styles.heading}>
           <Text accessibilityRole="header" style={text.title}>{shortTitle(bookmark.title)}</Text>
           <Text style={text.muted}>{[TYPE_LABELS[bookmark.type], bookmark.release_year, bookmark.runtime_minutes && `${bookmark.runtime_minutes} min`].filter(Boolean).join(" · ")}</Text>
+          {found && !unresolved && <Text accessibilityLiveRegion="polite" style={text.success}>Title found</Text>}
           {unresolved && <Text style={text.warning}>{metadata?.resolution_status === "needs_selection" ? "Choose a title" : "No title found yet"}</Text>}
         </View>
       </View>

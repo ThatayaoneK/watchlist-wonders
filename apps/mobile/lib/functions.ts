@@ -61,6 +61,7 @@ export function errorText(error: unknown, fallback = "That didn't work. Please t
   if (/^functions\/(not-found|failed-precondition|unavailable|resource-exhausted|invalid-argument)$/.test(code) && message.includes(" ")) return message;
   // Only a function that is not live answers "not found" without words of its own.
   if (code === "functions/not-found") return "This isn't switched on yet. It will work once the Watchmarks server is updated.";
+  if (code === "functions/deadline-exceeded") return "That took too long, so it was stopped. Please try again.";
   if (!code && message.length > 0 && message.length < 120) return message;
   return fallback;
 }
