@@ -4,6 +4,7 @@ import {
   withoutUndefined,
   type CaptureBookmarkRequest,
   type CaptureBookmarkResponse,
+  type CaptureImage,
   type CaptureMatchCandidate,
   type RetryExtractionResponse,
   type SelectTitleResponse,
@@ -32,7 +33,8 @@ export const selectTitle = (bookmarkId: string, candidate: CaptureMatchCandidate
 export const keepAsLink = (bookmarkId: string): Promise<SelectTitleResponse> =>
   call("selectResolutionCandidate", { bookmarkId, action: "manual" });
 
-export const retryExtraction = (bookmarkId: string): Promise<RetryExtractionResponse> => call("retryExtraction", { bookmarkId });
+/** Reads the saved link again, or looks for the title in a screenshot of it. */
+export const retryExtraction = (bookmarkId: string, image?: CaptureImage): Promise<RetryExtractionResponse> => call("retryExtraction", { bookmarkId, image });
 
 /** Reads a saved post again, or reads text that was pasted for it. */
 export const readPost = (request: ReadPostRequest): Promise<ReadPostResponse> => call("readPost", request);

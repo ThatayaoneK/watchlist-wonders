@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, HelpCircle, Link as LinkIcon, Loader2, RefreshCw, Search } from "lucide-react";
+import { AlertCircle, HelpCircle, ImagePlus, Link as LinkIcon, Loader2, RefreshCw, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -9,6 +9,7 @@ import { SearchProgress } from "@/components/ui/search-progress";
 import { useToast } from "@/hooks/use-toast";
 import { parseMatchCandidates, type EnrichmentMatchCandidate } from "@/lib/enrichmentSmartFill";
 import { getSafeErrorMessage } from "@/lib/errorMessage";
+import { readScreenshot, ScreenshotError } from "@/lib/screenshot";
 import { queryKeys } from "@/lib/queryKeys";
 import { bookmarkService } from "@/services/bookmarks";
 import { retryExtraction, searchTitles } from "@/services/functions";
@@ -57,6 +58,7 @@ export function TitleMatchDialog({ bookmark, open, onOpenChange, onMoved }: {
 
   // Set once the person searches by name, so that a slow answer doesn't replace those titles.
   const searched = useRef(false);
+  const picture = useRef<HTMLInputElement>(null);
 
 
   const refresh = async () => {
@@ -91,11 +93,12 @@ export function TitleMatchDialog({ bookmark, open, onOpenChange, onMoved }: {
     onError,
   });
   const retry = useMutation({
-    mutationFn: () => retryExtraction(bookmark.id),
-    onSuccess: async (result) => {
+    mutationFn: async (screenshot?: File) => retryExtraction(bookmark.id, screenshot && await readScreenshot(screenshot)),
+    onSuccess: async (result, screenshot) => {
       await refresh();
       if (result.status === "matched") { onOpenChange(false); toast({ title: "Title found" }); return; }
-      if (!searched.current) setFound(result.candidates);
+      // A picture that shows nothing leaves the titles that were offered before.
+      if (!searched.current && (!screenshot || result.candidates.length)) setFound(result.candidates);
     },
   });
   // The link can be read while the person searches by name or chooses.
@@ -107,7 +110,7 @@ export function TitleMatchDialog({ bookmark, open, onOpenChange, onMoved }: {
     if (retry.isPending) return;
     retry.reset();
     // Nothing to choose from yet, so opening this means "find it".
-    if (!suggested.length && bookmark.metadata?.resolution_status !== "matched") retry.mutate();
+    if (!suggested.length && bookmark.metadata?.resolution_status !== "matched") retry.mutate(undefined);
     // Only opening it starts a search.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, bookmark.id]);
@@ -133,9 +136,9 @@ export function TitleMatchDialog({ bookmark, open, onOpenChange, onMoved }: {
             <p className="text-sm text-muted-foreground">This can take up to a minute. You can also search by name below.</p>
           </div>
         ) : retry.isError ? (
-          <Outcome failed title="The search didn't work" detail={getSafeErrorMessage(retry.error, "Please try again.")} />
+          <Outcome failed title="The search didn't work" detail={retry.error instanceof ScreenshotError ? retry.error.message : getSafeErrorMessage(retry.error, "Please try again.")} />
         ) : retry.isSuccess && !retry.data.candidates.length && retry.data.status !== "matched" && !found?.length && (
-          <Outcome title="No title found" detail="The search finished without a match. Search for it by name below." />
+          <Outcome title="No title found" detail={retry.variables ? "Nothing in the screenshot names a movie or series. Try one that shows its name, or search by name below." : "The link doesn't say what it is. Add a screenshot of the post, or search by name below."} />
         )}
         <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); if (text.trim()) search.mutate(text.trim()); }}>
           <Input value={text} onChange={(event) => setText(event.target.value)} placeholder="Movie or series name" aria-label="Movie or series name" className="h-11" />
@@ -152,7 +155,19 @@ export function TitleMatchDialog({ bookmark, open, onOpenChange, onMoved }: {
           </Button>
           <div className="flex flex-wrap gap-2">
             {!isConfirmed && (
-              <Button variant="outline" className="flex-1" onClick={() => { searched.current = false; retry.mutate(); }} disabled={busy || retry.isPending}>
+              <>
+                <input ref={picture} type="file" accept="image/*" className="hidden" aria-label="Screenshot" onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = "";
+                  if (file) { searched.current = false; retry.mutate(file); }
+                }} />
+                <Button variant="outline" className="flex-1" onClick={() => picture.current?.click()} disabled={busy || retry.isPending}>
+                  <ImagePlus className="mr-2 h-4 w-4" />Add screenshot
+                </Button>
+              </>
+            )}
+            {!isConfirmed && (
+              <Button variant="outline" className="flex-1" onClick={() => { searched.current = false; retry.mutate(undefined); }} disabled={busy || retry.isPending}>
                 <RefreshCw className={`mr-2 h-4 w-4 ${retry.isPending ? "animate-spin" : ""}`} />{retry.isPending ? "Searching" : "Read the link again"}
               </Button>
             )}

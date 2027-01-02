@@ -6,6 +6,7 @@ import {
   RetryExtractionRequestSchema,
   sourceKeyForUrl,
   TitleSearchRequestSchema,
+  type CaptureImage,
   type CaptureMatchCandidate,
   type RetryExtractionResponse,
   type SelectTitleResponse,
@@ -212,11 +213,11 @@ export async function lookUpOldBookmark(uid: string, bookmarkId: string, data: D
   return true;
 }
 
-/** Reads the source again. A title the person confirmed is left exactly as it is. */
-export async function retryBookmark(uid: string, bookmarkId: string, extract: Extract = runExtraction, client?: TmdbClient): Promise<RetryExtractionResponse> {
+/** Reads the source again, or looks at a picture the person added. A title the person confirmed is left exactly as it is. */
+export async function retryBookmark(uid: string, bookmarkId: string, extract: Extract = runExtraction, client?: TmdbClient, image: CaptureImage | null = null): Promise<RetryExtractionResponse> {
   const ref = bookmarkRef(uid, bookmarkId);
   const old = await upgradeBookmark(uid, bookmarkId);
-  if (lacksDetails(old)) {
+  if (!image && lacksDetails(old)) {
     await fillDetails(uid, bookmarkId, old, client ?? deployedClient());
     return { status: old.resolution.selectedBy === "user" ? "confirmed" : "matched", candidates: parseCandidates(old.resolution.candidates) };
   }
@@ -227,15 +228,18 @@ export async function retryBookmark(uid: string, bookmarkId: string, extract: Ex
   // Items without a capture have only their title to go on when the site refuses to be read.
   const ownTitle = isPlaceholderTitle(old.media?.title) ? null
     : old.media.releaseYear && !/\(\d{4}\)/.test(old.media.title) ? `${old.media.title} (${old.media.releaseYear})` : old.media.title as string;
-  const extraction = await extract({
+  // The link and its words did not settle it, so the picture speaks for itself.
+  const extraction = await extract(image ? { image } : {
     url, text: raw?.sharedText ?? null, title: raw?.sharedTitle ?? (url ? (captureId ? null : ownTitle) : old.source?.rawTitle ?? null),
     typedTitle: raw?.titleOverride ?? (url ? null : ownTitle),
   });
-  if (extraction.incomplete) throw new HttpsError("unavailable", "The title database is not reachable. Please try again.");
+  if (extraction.incomplete) throw new HttpsError("unavailable", image ? "The picture can't be looked at right now. Please try again in a few minutes." : "The title database is not reachable. Please try again.");
+  // A picture without a title changes nothing, so titles that were offered before stay on offer.
+  if (image && extraction.status === "unresolved") return { status: "unresolved", candidates: [] };
   const match = extraction.status === "matched" && !extraction.web ? toMatchCandidate(extraction.candidates[0]) : null;
   const key = match ? candidateKey(match) : null;
   // The link turned out to be a list. Its titles wait for the person, and the item stays until they choose.
-  if (url && listedTitles(extraction).length) {
+  if (url && !image && listedTitles(extraction).length) {
     await keepPost({ uid, captureId: captureId ?? null, url, fingerprint: url, resolvedKey: sourceKeyForUrl(extraction.source.url || url), sharedText: raw?.sharedText ?? null, extraction: { ...extraction, status: "needs_selection" }, bookmarkId });
   }
   const db = getFirestore();
@@ -244,6 +248,8 @@ export async function retryBookmark(uid: string, bookmarkId: string, extract: Ex
     const value = snapshot.data();
     if (!value) throw new HttpsError("not-found", "Bookmark not found.");
     if (value.resolution?.selectedBy === "user") return { status: "confirmed" as const, candidates: parseCandidates(value.resolution.candidates) };
+    // "Keep as a link" was chosen while this was still looking.
+    if (value.resolution?.selectedBy === "manual" && old.resolution?.selectedBy !== "manual") return { status: "unresolved" as const, candidates: [] };
     const previous = matchedKey(value);
     // A link that can't be read now says nothing against the title found earlier.
     // Several possible titles are offered for review, and the known one stays until the person picks.
@@ -258,7 +264,7 @@ export async function retryBookmark(uid: string, bookmarkId: string, extract: Ex
     const release = await releaseKey(tx, uid, bookmarkId, previous && previous !== key ? previous : null);
     const now = Timestamp.now();
     // A site that refuses to answer now must not erase details that were read earlier.
-    const fresh = sourceFields(extraction.source);
+    const fresh = image ? {} : sourceFields(extraction.source);
     const merged = Object.fromEntries(Object.entries(fresh).map(([name, next]) => [name, next ?? value.source?.[name] ?? null]));
     const automatic = [value.source?.title, value.source?.rawTitle, fallbackTitle(sourceOf(value), url)];
     const isMatch = Boolean(match && !conflict) || Boolean(extraction.web);
@@ -287,7 +293,7 @@ export const retryExtraction = onCall<unknown, Promise<RetryExtractionResponse>>
     const parsed = RetryExtractionRequestSchema.safeParse(request.data);
     if (!parsed.success) throw new HttpsError("invalid-argument", "Invalid bookmark.");
     await spendLookup(request.auth.uid);
-    const result = await retryBookmark(request.auth.uid, parsed.data.bookmarkId);
+    const result = await retryBookmark(request.auth.uid, parsed.data.bookmarkId, undefined, undefined, parsed.data.image);
     await incrementMetric(`capture.v2.retry.${result.status}`).catch(() => undefined);
     return result;
   },
