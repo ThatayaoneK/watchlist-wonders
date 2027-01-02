@@ -1,7 +1,7 @@
 /** Offline stand-in for TMDB and the content sites, shared by the extraction tests. */
 import type { Fetcher } from "./types";
 
-type Row = { id: number; media_type: "movie" | "tv"; title: string; original?: string; date: string; votes: number; overview?: string; imdb?: string };
+type Row = { id: number; media_type: "movie" | "tv"; title: string; original?: string; date: string; votes: number; overview?: string; imdb?: string; alternatives?: string[] };
 
 export const CATALOG: Row[] = [
   { id: 157336, media_type: "movie", title: "Interstellar", date: "2014-11-05", votes: 36000, imdb: "tt0816692" },
@@ -22,6 +22,12 @@ export const CATALOG: Row[] = [
   { id: 7001, media_type: "tv", title: "The Good Daughter", date: "2012-01-01", votes: 1 },
   { id: 7002, media_type: "tv", title: "The Good Daughter", date: "2026-10-01", votes: 62, overview: "Sisters Charlotte and Samantha Quinn have spent twenty-eight years trying to piece together the lives fractured by a single night of violence." },
   { id: 7003, media_type: "movie", title: "The Good Daughter", date: "2026-02-01", votes: 8 },
+  { id: 2288, media_type: "tv", title: "Prison Break", date: "2005-08-29", votes: 5300 },
+  { id: 70523, media_type: "tv", title: "Dark", date: "2017-12-01", votes: 7100 },
+  { id: 95396, media_type: "tv", title: "Severance", date: "2022-02-17", votes: 3200 },
+  { id: 100088, media_type: "tv", title: "The Last of Us", date: "2023-01-15", votes: 6400 },
+  { id: 71446, media_type: "tv", title: "Money Heist", original: "La Casa de Papel", date: "2017-05-02", votes: 19000 },
+  { id: 11324, media_type: "movie", title: "Shutter Island", date: "2010-02-14", votes: 24000, alternatives: ["La isla siniestra"] },
   { id: 900, media_type: "movie", title: "Home", date: "2015-03-18", votes: 3000 },
 ];
 
@@ -40,7 +46,7 @@ function tmdb(url: URL): { status: number; body: unknown } {
     const query = [...words(url.searchParams.get("query") ?? "")];
     const year = url.searchParams.get("primary_release_year") ?? url.searchParams.get("first_air_date_year");
     const results = CATALOG.filter((row) => (search === "multi" || row.media_type === search) && (!year || row.date.startsWith(year)))
-      .filter((row) => query.every((word) => words(`${row.title} ${row.original ?? ""}`).has(word)));
+      .filter((row) => query.every((word) => words([row.title, row.original, ...(row.alternatives ?? [])].join(" ")).has(word)));
     return { status: 200, body: { results: results.map(tmdbRow) } };
   }
   const found = path.match(/^\/find\/(tt\d+)$/)?.[1];
@@ -53,6 +59,8 @@ function tmdb(url: URL): { status: number; body: unknown } {
   }
   const episode = path.match(/^\/tv\/(\d+)\/season\/(\d+)\/episode\/(\d+)$/);
   if (episode) return { status: 200, body: { name: `Episode ${episode[3]}`, runtime: 30 } };
+  const names = path.match(/^\/(movie|tv)\/(\d+)\/alternative_titles$/);
+  if (names) return { status: 200, body: { [names[1] === "tv" ? "results" : "titles"]: (CATALOG.find((item) => item.id === Number(names[2]))?.alternatives ?? []).map((title) => ({ title })) } };
   const detail = path.match(/^\/(movie|tv)\/(\d+)$/);
   const row = CATALOG.find((item) => item.media_type === detail?.[1] && item.id === Number(detail?.[2]));
   return row ? { status: 200, body: { ...tmdbRow(row), runtime: 120, episode_run_time: [45], genres: [{ name: "Drama" }], external_ids: { imdb_id: row.imdb ?? null } } } : { status: 404, body: {} };

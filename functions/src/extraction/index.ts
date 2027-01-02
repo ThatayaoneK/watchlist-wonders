@@ -1,11 +1,12 @@
-import { isShortLink, type SourceKind } from "@watchmarks/shared";
-import { safeFetcher } from "./http";
+import { isShortLink, youtubeVideoId, type SourceKind } from "@watchmarks/shared";
+import { fetchJson, safeFetcher } from "./http";
 import { yearFrom } from "./html";
 import { CONFIRM_CAP, rankTitles, scoreTitle, type ScoredTitle } from "./match";
 import { extractFromProvider } from "./providers";
-import { findOnWikipedia, recogniseTitles, type Picture, type RecogniseDeps, type WebTitle } from "./recognise";
+import { findOnWikipedia, recogniseText, recogniseTitles, type TextKind, type Picture, type RecogniseDeps, type WebTitle } from "./recognise";
 import { signalsFromShareText, signalsFromTitle, sourceKindFromText, structuredSignal } from "./signals";
 import { createTmdbClient, TmdbUnavailableError, type TmdbClient, type TmdbDetails, type TmdbEpisode, type TmdbTitle } from "./tmdb";
+import { lookUpMentions, mayNameMore, mentionsFromModel, mentionsFromText, type FoundTitle } from "./titles";
 import type { Fetcher, KnownIds, SourceDetails, TitleSignal } from "./types";
 import { AUTO_MATCH_THRESHOLD, outcomeForScore } from "../resolution/scoreCandidates";
 
@@ -45,9 +46,27 @@ export interface Extraction {
   confidence: number;
   /** Set, with no candidates, when a matched title is on Wikipedia but not in the title database. */
   web?: WebTitle | null;
+  /** Every title the post names, each looked up on its own. More than one that it is about makes it a list. */
+  titles?: FoundTitle[];
+  /** What was done to find them. */
+  reading?: Reading;
   /** True when the title database could not be reached, so trying again can help. */
   incomplete: boolean;
 }
+
+export interface Reading {
+  /** "busy" when a model was needed but gave no answer. Then only clear lists were read. */
+  reader: "answered" | "busy" | "not_needed";
+  picture: boolean;
+  video: boolean;
+}
+
+/** The titles to choose from when a post is a list, and nothing for a post about one title. */
+export const listedTitles = ({ titles = [], reading }: Pick<Extraction, "titles" | "reading">): FoundTitle[] => {
+  // Without a model, a shopping list looks like a list of titles until the title database knows two of them.
+  const listed = titles.filter((title) => title.main && (reading?.reader !== "busy" || title.candidates.length));
+  return listed.length > 1 ? listed : [];
+};
 
 const MAX_CANDIDATES = 5;
 
@@ -108,21 +127,59 @@ async function lookAtPost(
 ): Promise<Extraction> {
   const seen = await recogniseTitles(source, input.text ?? input.title ?? null, recognise, input.image);
   // A screenshot says nothing without the model, so the capture waits and tries again.
-  if (!seen) return input.image && !fromText.candidates.length ? { ...fromText, incomplete: true } : fromText;
-  if (!seen.length) return fromText;
-  const found = await identifyTitles(client, source, seen.flatMap((title) => (title.originalTitle && title.originalTitle !== title.title ? [title, { ...title, title: title.originalTitle }] : [title])));
+  if (!seen) {
+    const titles = await lookUpMentions(client, mentionsFromText(wordsOf(source, input)));
+    return { ...fromText, titles, reading: { reader: "busy", picture: false, video: false }, incomplete: Boolean(input.image) && !fromText.candidates.length && !titles.length };
+  }
+  const reading: Reading = { reader: "answered", picture: seen.picture, video: seen.video };
+  if (!seen.titles.length) return { ...fromText, reading };
+  const titles = await lookUpMentions(client, mentionsFromModel(seen.titles));
+  const main = seen.titles.filter((title) => title.main);
+  // The text already settled the one title this is about.
+  if (fromText.status === "matched" || !main.length) return { ...fromText, titles, reading };
+  const found = await identifyTitles(client, source, main.flatMap((title) => (title.originalTitle && title.originalTitle !== title.title ? [title, { ...title, title: title.originalTitle }] : [title])));
   const exact = found.filter((item) => item.breakdown.title >= 0.98 && item.breakdown.year > 0);
   // A post that names several titles, or a title the person typed, is for the person to settle.
-  const automatic = seen.length === 1 && !typed;
-  if (automatic && exact.length && outcomeForScore(found[0].score) === "matched") return outcome(source, found);
+  const automatic = main.length === 1 && !typed;
+  if (automatic && exact.length && outcomeForScore(found[0].score) === "matched") return { ...outcome(source, found), titles, reading };
   if (automatic && !exact.length) {
-    const web = await findOnWikipedia(fetcher, seen[0]);
-    if (web) return { source, status: "matched", candidates: [], confidence: AUTO_MATCH_THRESHOLD, web, incomplete: false };
+    const web = await findOnWikipedia(fetcher, main[0]);
+    if (web) return { source, status: "matched", candidates: [], confidence: AUTO_MATCH_THRESHOLD, web, titles, reading, incomplete: false };
   }
   const offered = new Map([...(exact.length ? exact : found), ...fromText.candidates].map((item) => [`${item.mediaType}:${item.tmdbId}`, item] as const).reverse());
   const candidates = [...offered.values()].reverse().slice(0, MAX_CANDIDATES).map((item) => ({ ...item, score: Math.min(item.score, CONFIRM_CAP) }));
-  return outcome(source, candidates);
+  return { ...outcome(source, candidates), titles, reading };
 }
+
+/** What the post says and what was shared with it. Words that stand in both count once, also when line breaks were lost. */
+function wordsOf(source: SourceDetails, input: ExtractionInput): string {
+  const flat = (value: string) => value.replace(/\s+/g, " ").trim();
+  const own = source.caption ?? source.description ?? source.title;
+  const shared = input.text?.trim() || null;
+  if (!own || !shared) return own ?? shared ?? "";
+  if (flat(shared).includes(flat(own))) return shared;
+  return flat(own).includes(flat(shared)) ? own : `${own}\n${shared}`;
+}
+/** These are about one title by nature, so nothing more is looked for once it is known. */
+const ABOUT_ONE: readonly SourceKind[] = ["title_page", "trailer", "clip", "review"];
+
+/** Reads text the person pasted: the caption, comments or a transcript. Throws when the title database is not there. */
+export async function readText(text: string, kind: TextKind, deps: ExtractionDeps): Promise<{ titles: FoundTitle[]; reader: Reading["reader"] }> {
+  if (!deps.tmdbApiKey) throw new TmdbUnavailableError();
+  const client = createTmdbClient(deps.fetcher ?? safeFetcher, deps.tmdbApiKey);
+  const seen = deps.recognise ? await recogniseText(text, kind, deps.recognise) : null;
+  return { titles: await lookUpMentions(client, seen ? mentionsFromModel(seen, kind) : mentionsFromText(text, kind)), reader: seen ? "answered" : "busy" };
+}
+
+/** Top comments, through YouTube's own service. Other platforms give nobody the comments of someone else's post. */
+export async function officialComments(url: string, deps: ExtractionDeps): Promise<string | null> {
+  const videoId = youtubeVideoId(url);
+  if (!videoId || !deps.youtubeApiKey) return null;
+  const params = new URLSearchParams({ part: "snippet", videoId, maxResults: "50", order: "relevance", textFormat: "plainText", key: deps.youtubeApiKey });
+  const page = await fetchJson<{ items?: Array<{ snippet?: { topLevelComment?: { snippet?: { textDisplay?: string } } } }> }>(deps.fetcher ?? safeFetcher, `https://www.googleapis.com/youtube/v3/commentThreads?${params}`);
+  return page?.items?.map((item) => item.snippet?.topLevelComment?.snippet?.textDisplay?.trim()).filter(Boolean).join("\n") || null;
+}
+export const commentsReadable = (url: string | null, youtubeApiKey: string | null): boolean => Boolean(youtubeApiKey && url && youtubeVideoId(url));
 
 /** The one extraction path used by every capture method, preview and retry. */
 export async function extractContent(input: ExtractionInput, deps: ExtractionDeps): Promise<Extraction> {
@@ -150,7 +207,7 @@ export async function extractContent(input: ExtractionInput, deps: ExtractionDep
     const title = (input.title ?? input.text ?? input.typedTitle ?? "").trim();
     const kind: SourceKind = "social_post";
     source = {
-      platform: "generic", kind, url: "", canonicalUrl: null, externalId: null, title: title.slice(0, 500) || null, author: null,
+      caption: input.text?.trim() ? input.text : null, platform: "generic", kind, url: "", canonicalUrl: null, externalId: null, title: title.slice(0, 500) || null, author: null,
       description: input.text?.trim().slice(0, 5000) ?? null, thumbnailUrl: null, durationSeconds: null, publishedAt: null,
     };
     signals = signalsFromTitle(title, { loose: title.split(/\s+/).length <= 10 });
@@ -165,7 +222,12 @@ export async function extractContent(input: ExtractionInput, deps: ExtractionDep
     if (known) return { source, status: "matched", candidates: [known], confidence: 1, incomplete: false };
     const candidates = all.length ? await identifyTitles(client, source, all) : [];
     const fromText = outcome(source, candidates);
-    if (fromText.status === "matched" || !deps.recognise || (!input.url && !input.image && !input.loadImage)) return fromText;
+    const words = wordsOf(source, input);
+    // Typed by hand, it is one title. So is a post whose title is known and that has no room for more.
+    const settled = typed.length > 0 && !input.url || fromText.status === "matched" && (ABOUT_ONE.includes(source.kind) || !mayNameMore(words));
+    if (settled) return fromText;
+    if (!deps.recognise) return { ...fromText, titles: await lookUpMentions(client, mentionsFromText(words)), reading: { reader: "busy", picture: false, video: false } };
+    if (!input.url && !input.image && !input.loadImage && !mayNameMore(words)) return fromText;
     const image = input.image ?? await input.loadImage?.() ?? null;
     return await lookAtPost(source, { ...input, image }, typed.length > 0, fromText, client, fetcher, deps.recognise);
   } catch (error) {

@@ -1,5 +1,5 @@
 import * as logger from "firebase-functions/logger";
-import type { CaptureBookmarkResponse } from "@watchmarks/shared";
+import type { CaptureOutcome } from "@watchmarks/shared";
 import type { CaptureJob, CaptureOrigin } from "../capture/enqueue";
 import { resolveAppUrl } from "../config";
 import { socialEnabled, type SocialConfig } from "./config";
@@ -35,18 +35,22 @@ export async function sendSocialReply(origin: CaptureOrigin, text: string, reque
   }
 }
 
-export function confirmationText(response: CaptureBookmarkResponse, appUrl: string): string {
+export function confirmationText(response: CaptureOutcome, appUrl: string): string {
   const link = "bookmarkId" in response ? ` ${appUrl}/b/${encodeURIComponent(response.bookmarkId)}` : "";
   switch (response.status) {
     case "saved": return `Saved to Watchmarks.${link}`;
     case "duplicate": return `This is already in your Watchmarks library.${link}`;
+    case "needs_review": {
+      const post = `${appUrl}/post/${encodeURIComponent(response.postId)}`;
+      return response.titleCount ? `This post names ${response.titleCount === 1 ? "a title" : `${response.titleCount} titles`} you have not saved yet. Choose what to save: ${post}` : `Everything in this post is in your Watchmarks library. ${post}`;
+    }
     case "needs_selection": return `Saved. Watchmarks found more than one possible title, so please pick the right one.${link}`;
     case "unresolved": return `Saved, but Watchmarks could not tell which title it is about. Open it to add the title.${link}`;
     case "processing": return "Watchmarks is saving this.";
   }
 }
 
-export async function confirmSocialCapture(job: CaptureJob, response: CaptureBookmarkResponse): Promise<void> {
+export async function confirmSocialCapture(job: CaptureJob, response: CaptureOutcome): Promise<void> {
   if (!socialEnabled || !job.origin) return;
   await sendSocialReply(job.origin, confirmationText(response, resolveAppUrl()));
 }

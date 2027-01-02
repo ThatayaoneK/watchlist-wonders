@@ -1,6 +1,6 @@
 import { detectSourcePlatform, identifySource, imdbTitleId, normalizeSharedUrl, youtubeVideoId, type SourceKind } from "@watchmarks/shared";
 import { fetchJson } from "./http";
-import { absoluteHttpUrl, cleanText, decodeEntities, isoDurationSeconds, parsePage, stripTags, type PageMetadata } from "./html";
+import { absoluteHttpUrl, cleanText, decodeEntities, isoDurationSeconds, parsePage, rawText, stripTags, type PageMetadata } from "./html";
 import { signalsFromCaption, signalsFromTitle, sourceKindFromText, structuredSignal } from "./signals";
 import type { Fetcher, ProviderResult, SourceDetails, TitleSignal } from "./types";
 
@@ -47,6 +47,7 @@ async function youtube(url: string, context: ProviderContext): Promise<ProviderR
       source.title = cleanText(item.snippet.title, 500);
       source.author = cleanText(item.snippet.channelTitle, 200);
       source.description = cleanText(item.snippet.description);
+      source.caption = typeof item.snippet.description === "string" && item.snippet.description.trim() ? item.snippet.description.slice(0, 20_000) : null;
       source.thumbnailUrl = absoluteHttpUrl((thumbs.maxres ?? thumbs.standard ?? thumbs.high ?? thumbs.medium)?.url, url);
       source.publishedAt = cleanText(item.snippet.publishedAt, 40);
       source.durationSeconds = isoDurationSeconds(item.contentDetails?.duration);
@@ -79,8 +80,9 @@ async function socialPost(url: string, context: ProviderContext): Promise<Provid
   ]);
   const page = loaded?.page ?? null;
   const quote = platform === "x" ? embed?.html?.match(/<p[^>]*>([\s\S]*?)<\/p>/i)?.[1] : null;
-  const pageCaption = page?.title?.match(/^.{1,120}?\son\s(?:Instagram|Facebook|TikTok|X|Threads)\s*:\s*["“]?([\s\S]+?)["”]?$/i)?.[1] ?? null;
-  const caption = quote ? decodeEntities(stripTags(quote)).trim() : embed?.title ?? pageCaption ?? page?.description ?? page?.title ?? null;
+  const pageCaption = page?.rawTitle?.trim().match(/^.{1,120}?\son\s(?:Instagram|Facebook|TikTok|X|Threads)\s*:\s*["“]?([\s\S]+?)["”]?$/i)?.[1] ?? null;
+  const caption = quote ? decodeEntities(stripTags(quote)).trim() : rawText(embed?.title) ?? pageCaption ?? page?.rawDescription ?? page?.description ?? page?.title ?? null;
+  source.caption = caption;
   source.author = cleanText(embed?.author_name, 200) ?? page?.author ?? cleanText(page?.title?.match(/^(.{1,120}?)\son\s(?:Instagram|Facebook|TikTok|X)\b/i)?.[1], 200);
   source.description = cleanText(caption) ?? page?.description ?? null;
   source.title = source.description ? shorten(source.description.replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim() || source.description) : null;
@@ -142,7 +144,7 @@ async function webpage(url: string, context: ProviderContext): Promise<ProviderR
   if (!loaded) return { source, signals: [], ids: {} };
   const { page } = loaded;
   Object.assign(source, {
-    canonicalUrl: page.canonicalUrl, title: page.title, description: page.description, thumbnailUrl: page.image,
+    canonicalUrl: page.canonicalUrl, title: page.title, description: page.description, caption: page.rawDescription ?? page.description, thumbnailUrl: page.image,
     author: page.author, publishedAt: page.publishedAt, durationSeconds: page.durationSeconds,
   });
   if (page.structured) return { source: { ...source, kind: "title_page" }, signals: structured(page), ids: page.structured.imdbId ? { imdbId: page.structured.imdbId } : {} };
