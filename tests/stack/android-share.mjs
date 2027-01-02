@@ -401,7 +401,7 @@ await step("The usual reminder time and the library order are remembered", async
 await step("Deleting the account removes the library and ends on the sign-in screen", async () => {
   await freshSettings();
   await reach("Delete my account");
-  await tap("Type DELETE to confirm");
+  await reach("Type DELETE to confirm");
   shell("input text DELETE");
   // The first Back closes only the keyboard.
   shell("input keyevent KEYCODE_BACK");
