@@ -264,6 +264,7 @@ export const reviewPostCall = onCall<unknown, Promise<ReviewPostResponse>>(
     if (!request.auth) throw new HttpsError("unauthenticated", "Authentication required.");
     const parsed = ReviewPostRequestSchema.safeParse(request.data);
     if (!parsed.success) throw new HttpsError("invalid-argument", "That change is not possible.");
+    if (["save", "match", "add"].includes(parsed.data.action)) await spendLookup(request.auth.uid);
     const result = await reviewPost(request.auth.uid, parsed.data);
     await incrementMetric(`post.review.${parsed.data.action}`).catch(() => undefined);
     return result;

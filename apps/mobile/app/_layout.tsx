@@ -64,6 +64,7 @@ export default function RootLayout() {
                   <Stack.Screen name="offline" options={{ title: "Offline saving" }} />
                   <Stack.Screen name="remind/[id]" options={{ title: "Remind me", presentation: "modal" }} />
                   <Stack.Screen name="capture/[status]" options={{ title: "Which title is this?" }} />
+                  <Stack.Screen name="post/[id]" options={{ title: "Shared post" }} />
                 </Stack>
               </View>
               {!inTabs && <CaptureNotices />}

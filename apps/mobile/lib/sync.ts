@@ -4,8 +4,10 @@ import { collection, deleteDoc, doc, onSnapshot, setDoc, updateDoc, type Documen
 import { auth, db } from "./firebase";
 import { applyEdits, Outbox, pack, unpack, type Docs, type Edit, type Stored } from "./outbox";
 
-const COLLECTIONS = ["bookmarks", "bookmarkCollections", "schedules"] as const;
+/** Saved posts are kept on the phone too, for searching their words. Only the server changes them. */
+const COLLECTIONS = ["bookmarks", "bookmarkCollections", "schedules", "posts"] as const;
 type Name = (typeof COLLECTIONS)[number];
+type Editable = Exclude<Name, "posts">;
 const SAVE_AFTER_MS = 1_500;
 
 export function uid(): string {
@@ -27,8 +29,8 @@ function outbox(owner: string): Outbox {
   return box;
 }
 /** Every change to the library goes through here, so that none is lost when the app closes without a connection. */
-export const change = (name: Name, id: string, kind: Edit["kind"], data: Stored = {}): Promise<void> => outbox(uid()).add({ collection: name, id, kind, data });
-export const newId = (name: Name): string => doc(mine(name)).id;
+export const change = (name: Editable, id: string, kind: Edit["kind"], data: Stored = {}): Promise<void> => outbox(uid()).add({ collection: name, id, kind, data });
+export const newId = (name: Editable): string => doc(mine(name)).id;
 
 /** Whether someone's library is kept on this phone. It is, unless they turned it off. */
 const keeping = new Map<string, Promise<boolean>>();

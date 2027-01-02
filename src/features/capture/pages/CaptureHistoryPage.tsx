@@ -43,7 +43,9 @@ export default function CaptureHistoryPage() {
               return (
                 <li key={item.id} className="flex items-center gap-4 px-4 py-3">
                   <div className="min-w-0 flex-1">
-                    {item.bookmarkId
+                    {item.status === "needs_review" && item.postId
+                      ? <Link to={`/post/${item.postId}`} className="block truncate font-medium hover:underline">{label}</Link>
+                      : item.bookmarkId
                       ? <Link to={`/b/${item.bookmarkId}`} className="block truncate font-medium hover:underline">{label}</Link>
                       : <span className="block truncate font-medium">{label}</span>}
                     <span className="block truncate text-xs text-white/45">

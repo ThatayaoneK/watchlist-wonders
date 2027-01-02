@@ -3,9 +3,11 @@ import { doc, onSnapshot } from "firebase/firestore";
 import { auth, db, fbFunctions } from "@/lib/firebase";
 import {
   CaptureBookmarkResponseSchema,
+  readCaptureOutcome,
   withoutUndefined,
   type CaptureBookmarkRequest,
   type CaptureBookmarkResponse,
+  type CaptureOutcome,
   type CaptureShareRequest,
   type CaptureShareResult,
   type ConfirmCaptureCandidateRequest,
@@ -22,7 +24,7 @@ export async function captureBookmark(input: CaptureBookmarkRequest): Promise<Ca
   return CaptureBookmarkResponseSchema.parse((await callable(withoutUndefined(input))).data);
 }
 
-export function waitForCaptureResult(captureId: string, timeoutMs = 45_000): Promise<CaptureBookmarkResponse> {
+export function waitForCaptureResult(captureId: string, timeoutMs = 45_000): Promise<CaptureOutcome> {
   const uid = auth.currentUser?.uid;
   if (!uid) return Promise.reject(new Error("Authentication required."));
   return new Promise((resolve, reject) => {
@@ -32,17 +34,12 @@ export function waitForCaptureResult(captureId: string, timeoutMs = 45_000): Pro
       reject(new Error("Capture is still processing."));
     }, timeoutMs);
     unsubscribe = onSnapshot(doc(db, "users", uid, "captures", captureId), (snapshot) => {
-      if (snapshot.data()?.status === "failed") {
-        window.clearTimeout(timeout);
-        unsubscribe();
-        reject(new Error("Capture failed after retries. Please save it again."));
-        return;
-      }
-      const parsed = CaptureBookmarkResponseSchema.safeParse(snapshot.data()?.response);
-      if (!parsed.success || parsed.data.status === "processing") return;
+      const outcome = readCaptureOutcome(captureId, snapshot.data());
+      if (!outcome) return;
       window.clearTimeout(timeout);
       unsubscribe();
-      resolve(parsed.data);
+      if (outcome.status === "failed") reject(new Error("Capture failed after retries. Please save it again."));
+      else resolve(outcome);
     }, (error) => {
       window.clearTimeout(timeout);
       unsubscribe();
@@ -51,7 +48,7 @@ export function waitForCaptureResult(captureId: string, timeoutMs = 45_000): Pro
   });
 }
 
-export async function captureAndWait(input: CaptureBookmarkRequest, expectedUid = auth.currentUser?.uid): Promise<CaptureBookmarkResponse> {
+export async function captureAndWait(input: CaptureBookmarkRequest, expectedUid = auth.currentUser?.uid): Promise<CaptureOutcome> {
   if (!expectedUid || auth.currentUser?.uid !== expectedUid) throw new Error("Account changed. Please retry your capture.");
   const acknowledged = await captureBookmark({ ...input, expectedOwnerId: expectedUid });
   if (auth.currentUser?.uid !== expectedUid) throw new Error("Account changed. Please retry your capture.");

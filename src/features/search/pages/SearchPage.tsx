@@ -7,6 +7,7 @@ import { Selectable, SelectButton } from "@/features/library/components/Selectab
 import { useAllLibraryBookmarks } from "@/features/library/useLibraryBookmarks";
 import { useCollections } from "@/features/library/useCollections";
 import { bookmarkGenres, LIBRARY_SORTS } from "@watchmarks/shared/library";
+import { PostResults } from "@/features/posts/PostResults";
 import { browseLibrary, type LibraryFilters, type LibrarySort } from "../rankSavedBookmarks";
 
 type Option = { value: string; label: string };
@@ -52,7 +53,7 @@ export default function SearchPage() {
         <label className="mt-7 flex min-h-12 items-center gap-3 rounded-xl border border-white/15 bg-white/[0.04] px-4 focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/30">
           <Search className="h-5 w-5 text-white/45" aria-hidden="true" />
           <span className="sr-only">Search saved titles</span>
-          <input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Title, creator, genre, mood, or provider" className="w-full bg-transparent py-3 text-base outline-none placeholder:text-white/35" />
+          <input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Title, words from a post, creator, genre, or link" className="w-full bg-transparent py-3 text-base outline-none placeholder:text-white/35" />
         </label>
         <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Search filters">
           <Filter label="Collection" all="All collections" value={filters.collection} options={[...(collections.data ?? []).map((item) => ({ value: item.id, label: item.name })), { value: "none", label: "In no collection" }]} onChange={(value) => set("collection", value)} />
@@ -93,6 +94,7 @@ export default function SearchPage() {
             {isNarrowed && !library.isComplete ? "Looking through the rest of your library." : "No saved titles match yet."}
           </p>
         )}
+        {query.trim() && !Object.keys(filters).length && <PostResults query={query} bookmarks={visible} />}
         {library.hasNextPage && !isNarrowed && (
           <div className="mt-10 flex justify-center">
             <Button variant="outline" onClick={() => void library.fetchNextPage()} disabled={library.isFetchingNextPage}>

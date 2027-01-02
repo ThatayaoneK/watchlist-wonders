@@ -146,6 +146,19 @@ export const isTitleSaved = (title: PostTitle, libraryIds: ReadonlySet<string>):
 export const openTitles = (post: SourcePost, libraryIds: ReadonlySet<string>): PostTitle[] =>
   post.titles.filter((title) => title.status !== "rejected" && !isTitleSaved(title, libraryIds));
 
+/** Chosen at first: what is sure and new. Anything doubtful is left for the person to tick. */
+export const titlesToSuggest = (post: SourcePost, libraryIds: ReadonlySet<string>): string[] =>
+  openTitles(post, libraryIds).filter((title) => title.status === "pending" && title.certain && title.match).map((title) => title.id);
+
+export const saveSummary = ({ saved, already }: Pick<ReviewPostResponse, "saved" | "already">): string => {
+  const titles = (count: number) => `${count} ${count === 1 ? "title" : "titles"}`;
+  if (!saved) return already ? `${titles(already)} ${already === 1 ? "was" : "were"} already in your library, and ${already === 1 ? "is" : "are"} now linked to this post.` : "These are in your library.";
+  return `${titles(saved)} saved.${already ? ` ${titles(already)} ${already === 1 ? "was" : "were"} already in your library.` : ""}`;
+};
+
+export const readSummary = ({ status, added }: Pick<ReadPostResponse, "status" | "added">): string | null =>
+  (status === "failed" ? null : added ? `Found ${added} new ${added === 1 ? "title" : "titles"}.` : "No new titles found.");
+
 export const postsToReview = (posts: SourcePost[], libraryIds: ReadonlySet<string>): SourcePost[] =>
   posts.filter((post) => post.review === "open" && openTitles(post, libraryIds).some((title) => title.status === "pending"));
 

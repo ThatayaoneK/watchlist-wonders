@@ -4,6 +4,7 @@ import { CollectionPicker } from "@/features/library/components/CollectionPicker
 import { useToast } from "@/hooks/use-toast";
 import { queryKeys } from "@/lib/queryKeys";
 import { bookmarkService } from "@/services/bookmarks";
+import { SavedFromPosts } from "@/features/posts/SavedFromPosts";
 import type { Bookmark } from "@/types/database";
 
 const KIND: Record<string, string> = {
@@ -43,6 +44,7 @@ export function OrganizeCard({ bookmark, onFixMatch }: { bookmark: Bookmark; onF
           </a>
         </div>
       )}
+      <SavedFromPosts bookmark={bookmark} />
       <div>
         <h3 className="font-bold text-white">Title match</h3>
         <p className="mt-1 text-sm text-white/60">{status}</p>

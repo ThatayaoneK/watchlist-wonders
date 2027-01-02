@@ -44,7 +44,7 @@ const Privacy = () => {
             We never ask for your social media password.
           </p>
           <p className="text-muted-foreground">
-            To help find a title, a post&apos;s caption, picture or video, or a screenshot you send, may be
+            To help find a title, a post&apos;s caption, picture or video, or a screenshot or text you add, may be
             shown to Google&apos;s Gemini service. We do not keep the picture or video.
           </p>
         </section>

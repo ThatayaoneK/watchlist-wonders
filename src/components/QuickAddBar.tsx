@@ -288,7 +288,12 @@ export function QuickAddBar({
     try {
       const result = await captureAndWait(request);
       await queryClient.invalidateQueries({ queryKey: queryKeys.bookmarks.all });
-      if (result.status === "needs_selection") {
+      if (result.status === "needs_review") {
+        setCaptureState("needs_review");
+        setUrl("");
+        setSmartFill(EMPTY_SMART_FILL);
+        navigate(`/post/${result.postId}`);
+      } else if (result.status === "needs_selection") {
         setCaptureState("needs_selection");
         setPendingUrl(trimmed);
         setPendingProvider(dp);

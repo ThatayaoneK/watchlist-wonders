@@ -37,7 +37,8 @@ export function CaptureNotices({ floating = false }: { floating?: boolean }) {
       {recent.slice(0, 3).map((item) => (
         <Capture key={item.id} item={item} onDismiss={() => dismiss(item.id)} onRemind={() => { dismiss(item.id); router.push(`/remind/${item.bookmarkId}`); }} onOpen={() => {
           dismiss(item.id);
-          if (item.status === "failed") router.push("/captures");
+          if (item.postId) router.push(`/post/${item.postId}`);
+          else if (item.status === "failed") router.push("/captures");
           else if (item.status === "needs_selection" || item.status === "unresolved") router.push(`/capture/${item.status}?bookmarkId=${item.bookmarkId}`);
           else if (item.bookmarkId) router.push(`/bookmark/${item.bookmarkId}`);
         }} />
@@ -87,7 +88,7 @@ function Capture({ item, onOpen, onRemind, onDismiss }: { item: TrackedCapture; 
       {item.status === "processing"
         ? <Button kind="quiet" label="Hide" onPress={onDismiss} />
         : offerReminder ? <Button kind="quiet" icon="bell" label="Remind me" onPress={onRemind} />
-        : <Button kind="quiet" label={item.status === "needs_selection" ? "Choose" : item.status === "unresolved" ? "Find title" : item.status === "failed" ? "Details" : "Open"} onPress={onOpen} />}
+        : <Button kind="quiet" label={item.status === "needs_selection" || item.status === "needs_review" ? "Choose" : item.status === "unresolved" ? "Find title" : item.status === "failed" ? "Details" : "Open"} onPress={onOpen} />}
     </View>
   );
 }
