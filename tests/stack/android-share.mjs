@@ -325,15 +325,20 @@ await step("A profile picture can be chosen", async () => {
 });
 /** Scrolls down to it first. The lowest part of the screen is under the floating bar. */
 const reach = async (words) => {
+  let before = null;
   const node = await until(`"${words}" in reach`, () => {
     const found = nodes().find((item) => item.text.includes(words));
-    if (found && found.y < 1_950) return found;
+    // Where a screen has no bar, its last button stays this low.
+    if (found && (found.y < 1_950 || found.y === before)) return found;
+    before = found?.y ?? null;
     shell("input swipe 500 1500 500 1000 400");
     return null;
   });
   shell(`input tap ${node.x} ${node.y}`);
   await sleep(600);
 };
+/** From the start, so that one step that fails does not take the next ones with it. */
+const freshSettings = async () => { shell(`am force-stop ${APP}`); open(); await tap("Settings"); await see("Offline saving"); };
 await step("A name can be saved", async () => {
   await tap("Profile,");
   await see("Member since");
@@ -348,6 +353,9 @@ await step("A name can be saved", async () => {
   assert.equal(profile.display_name.stringValue, "Test Person");
 });
 await step("The password can be changed, with the current one", async () => {
+  await freshSettings();
+  await tap("Profile,");
+  await see("Test Person");
   await reach("Change password");
   const enter = async (current) => {
     for (const [field, value] of [["Current password", current], ["New password", "changed456"], ["New password again", "changed456"]]) { await tap(field); shell(`input text ${value}`); }
@@ -366,10 +374,9 @@ await step("The password can be changed, with the current one", async () => {
   await see("Your password is changed");
   assert.ok(await signIn("changed456") && !await signIn(PASSWORD));
   shell("input keyevent KEYCODE_BACK");
-  await see("Member since");
-  shell("input keyevent KEYCODE_BACK");
 });
 await step("A copy of the library can be downloaded", async () => {
+  await freshSettings();
   await reach("Download a copy");
   const save = await until("Android's Save button", () => nodes().find((node) => /^\s*save\s*$/i.test(node.text)), 60);
   shell(`input tap ${save.x} ${save.y}`);
@@ -380,31 +387,25 @@ await step("A copy of the library can be downloaded", async () => {
   assert.ok(text.includes("My own film,"));
 });
 await step("The usual reminder time and the library order are remembered", async () => {
-  shell("input swipe 500 1000 500 1600 300");
+  await freshSettings();
   await reach("Usual reminder time");
   await tap("OK");
   await see("8:00");
   await reach("Sort your library");
   await tap("Title A to Z");
   await see("Sort your library, Title A to Z");
-  shell(`am force-stop ${APP}`);
-  open();
-  await tap("Settings");
+  await freshSettings();
   await see("Profile, Test Person");
   await until("both choices", () => { const shown = nodes().map((node) => node.text).join(); return shown.includes("Sort your library, Title A to Z") && /Usual reminder time, 8:00/.test(shown); });
 });
 await step("Deleting the account removes the library and ends on the sign-in screen", async () => {
-  await tap("Settings");
-  await see("Offline saving");
-  // It can be below what fits on a small screen.
-  await until("the button", () => nodes().find((node) => node.text.includes("Delete my account")) ?? (shell("input swipe 300 900 300 400 300"), null));
-  await tap("Delete my account");
+  await freshSettings();
+  await reach("Delete my account");
   await tap("Type DELETE to confirm");
   shell("input text DELETE");
   // The first Back closes only the keyboard.
   shell("input keyevent KEYCODE_BACK");
-  await until("the last button", () => nodes().find((node) => node.text.includes("Delete everything")) ?? (shell("input swipe 300 900 300 400 300"), null));
-  await tap("Delete everything");
+  await reach("Delete everything");
   await see("Continue with Google", 120);
   assert.equal((await list(`users/${uid}/bookmarks`)).length, 0);
   assert.equal((await list(`users/${uid}/pictures`)).length, 0);
