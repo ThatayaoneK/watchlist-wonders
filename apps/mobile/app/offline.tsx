@@ -24,7 +24,7 @@ export default function OfflineScreen() {
       </Card>
       <Card>
         <Text style={text.item}>Saving without a connection</Text>
-        <Text style={text.muted}>This always works. What you save or share waits on this phone and is saved when you're online and Watchmarks is open.</Text>
+        <Text style={text.muted}>This always works. What you save or share waits on this phone and is saved when you're online, even if Watchmarks is closed. Android chooses the moment, which can take 15 minutes or longer. Opening Watchmarks saves it at once.</Text>
       </Card>
       <Waiting />
     </ScrollView>

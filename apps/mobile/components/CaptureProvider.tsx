@@ -1,15 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AppState } from "react-native";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { uuid } from "expo-modules-core";
 import { doc, onSnapshot } from "firebase/firestore";
 import {
   CaptureBookmarkResponseSchema, extractSharedUrl, type CaptureBookmarkRequest, type CaptureRecordStatus,
 } from "@watchmarks/shared/capture";
 import ShareInbox from "../modules/share-inbox";
-import { CaptureInbox, type InboxEntry } from "../lib/captureInbox";
-import { auth, db } from "../lib/firebase";
-import { captureBookmark } from "../lib/functions";
+import type { InboxEntry } from "../lib/captureInbox";
+import { db } from "../lib/firebase";
+import { inbox, watchInbox } from "../lib/inbox";
 import { useOnline } from "../lib/online";
 
 export interface TrackedCapture { id: string; label: string; status: CaptureRecordStatus; bookmarkId: string | null }
@@ -49,8 +48,8 @@ export function CaptureProvider({ uid, children }: { uid: string; children: Reac
     }, () => { watchers.current.delete(id); }));
   }, [uid]);
 
-  const inbox = useMemo(() => new CaptureInbox({
-    storage: AsyncStorage, source: ShareInbox, currentUid: () => auth.currentUser?.uid ?? null, now: Date.now, send: captureBookmark,
+  // Before the first run below, so that it hears what that finds.
+  useEffect(() => watchInbox({
     onEntries: (owner, entries) => { if (owner === uid) setWaiting(entries); },
     onAccepted: (owner, entry) => { if (owner === uid) track(entry.id, entry.label); },
   }), [uid, track]);
@@ -67,7 +66,7 @@ export function CaptureProvider({ uid, children }: { uid: string; children: Reac
       // The device storage is unavailable. Shares stay with Android and are tried again.
       timer.current = setTimeout(() => void run(), 30_000);
     }
-  }, [inbox]);
+  }, []);
 
   useEffect(() => {
     const active = watchers.current;
@@ -115,7 +114,7 @@ export function CaptureProvider({ uid, children }: { uid: string; children: Reac
         setRecent((items) => items.filter((item) => item.id !== id));
       },
     };
-  }, [waiting, recent, told, inbox, run]);
+  }, [waiting, recent, told, run]);
 
   return <CaptureContext.Provider value={value}>{children}</CaptureContext.Provider>;
 }

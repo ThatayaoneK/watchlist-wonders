@@ -36,6 +36,11 @@
       "import": "./dist/esm/bookmark.js",
       "require": "./dist/cjs/bookmark.js"
     },
+    "./libraryFile": {
+      "types": "./dist/types/libraryFile.d.ts",
+      "import": "./dist/esm/libraryFile.js",
+      "require": "./dist/cjs/libraryFile.js"
+    },
     "./media": {
       "types": "./dist/types/media.d.ts",
       "import": "./dist/esm/media.js",

@@ -15,17 +15,22 @@ export function uid(): string {
 export const mine = (name: string) => collection(db, "users", uid(), name);
 
 const outboxes = new Map<string, Outbox>();
+let tellUnsent: (owner: string, count: number) => void = () => {};
+/** Hears how many changes the server has not confirmed. */
+export const onUnsent = (listener: typeof tellUnsent): void => { tellUnsent = listener; };
 function outbox(owner: string): Outbox {
   let box = outboxes.get(owner);
   if (!box) {
     box = new Outbox(`unsent-changes:${owner}`, AsyncStorage, ({ collection: name, id, kind, data }) => {
       const ref = doc(db, "users", owner, name, id);
       return kind === "delete" ? deleteDoc(ref) : kind === "set" ? setDoc(ref, data) : updateDoc(ref, data as UpdateData<DocumentData>);
-    });
+    }, (count) => tellUnsent(owner, count));
     outboxes.set(owner, box);
   }
   return box;
 }
+/** Sends what an earlier run of the app left, and resolves once the server has all of it. */
+export const sendUnsent = (owner: string): Promise<void> => outbox(owner).settled();
 /** Every change to the library goes through here, so that none is lost when the app closes without a connection. */
 export const change = (name: Name, id: string, kind: Edit["kind"], data: Stored = {}): Promise<void> => outbox(uid()).add({ collection: name, id, kind, data });
 export const newId = (name: Name): string => doc(mine(name)).id;

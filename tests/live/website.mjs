@@ -84,6 +84,10 @@ await temporaryPerson(async ({ email, password, library, picture, exists }) => {
     await page.reload();
     await shown.waitFor({ timeout: 30_000 });
     report(await picture(), "A profile picture is saved and still shows after reloading");
+    await page.getByLabel("Display name").fill("Live Check");
+    await page.getByRole("button", { name: "Save profile" }).click();
+    await page.getByRole("button", { name: "Account menu" }).filter({ visible: true }).getByText("Live Check").waitFor({ timeout: 30_000 });
+    report(true, "A name is saved and shows at the top");
     await page.getByRole("button", { name: "Delete my account" }).click({ timeout: 15_000 });
     await page.getByLabel("Type DELETE to confirm").fill("DELETE");
     await page.getByRole("button", { name: "Delete everything" }).click();

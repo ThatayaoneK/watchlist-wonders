@@ -6,6 +6,7 @@ import { useLibrary } from "../../components/LibraryProvider";
 import { useReminders } from "../../components/ReminderProvider";
 import { ReminderPicker } from "../../components/ReminderPicker";
 import { Button, Message, text } from "../../components/ui";
+import { useUsualTime } from "../../lib/choices";
 import { shortTitle } from "../../lib/cover";
 import { space } from "../../lib/theme";
 
@@ -14,7 +15,9 @@ export default function RemindScreen() {
   const router = useRouter();
   const { items } = useLibrary();
   const { set, remove, forBookmark } = useReminders();
-  const [at, setAt] = useState<Date | null>(() => reminderPresets(new Date())[0].at);
+  const [usual] = useUsualTime();
+  const [picked, setAt] = useState<Date | null | undefined>();
+  const at = picked === undefined ? reminderPresets(new Date(), usual)[0].at : picked;
   const bookmark = items?.find((entry) => entry.bookmark.id === id)?.bookmark;
   if (!items) return <Message busy title="Loading" />;
   if (!bookmark) return <Message icon="search" title="This item is not in your library" />;

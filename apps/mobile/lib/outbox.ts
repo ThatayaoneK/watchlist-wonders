@@ -47,9 +47,10 @@ export class Outbox {
   private entries: Edit[] = [];
   private listeners = new Set<(edit: Edit) => void>();
   private opened: Promise<void> | null = null;
+  private sending = new Set<Promise<void>>();
   private saving: Promise<void> = Promise.resolve();
 
-  constructor(private key: string, private storage: Storage, private write: (edit: Edit) => Promise<void>) {}
+  constructor(private key: string, private storage: Storage, private write: (edit: Edit) => Promise<void>, private onCount: (count: number) => void = () => {}) {}
 
   /** Reads what an earlier run left and sends it, once. */
   open(): Promise<void> {
@@ -58,6 +59,7 @@ export class Outbox {
       this.entries = [...left, ...sent];
       // An item that was deleted elsewhere in the meantime refuses its change, which is then dropped.
       for (const edit of left) this.send(edit).catch((error) => console.warn("A change from an earlier visit could not be saved", error));
+      this.onCount(this.entries.length);
     });
   }
 
@@ -73,14 +75,25 @@ export class Outbox {
     return sent;
   }
 
-  private async send(edit: Edit): Promise<void> {
-    try { await this.write(edit); } finally {
+  /** Resolves once the server answered everything, also what an earlier run left. */
+  async settled(): Promise<void> {
+    await this.open();
+    while (this.sending.size) await Promise.allSettled(this.sending);
+    await this.saving;
+  }
+
+  private send(edit: Edit): Promise<void> {
+    const sent = (async () => this.write(edit))().finally(() => {
       this.entries = this.entries.filter((entry) => entry !== edit);
+      this.sending.delete(sent);
       this.save();
-    }
+    });
+    this.sending.add(sent);
+    return sent;
   }
 
   private save(): void {
+    if (this.opened) this.onCount(this.entries.length);
     // Opening comes first, so that what an earlier run left is never written over.
     this.saving = this.saving.then(() => this.open()).then(() => this.storage.setItem(this.key, JSON.stringify(pack(this.entries)))).catch((error) => console.warn("A change could not be kept on this phone", error));
   }

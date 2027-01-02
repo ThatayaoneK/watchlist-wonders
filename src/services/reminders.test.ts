@@ -41,6 +41,12 @@ describe("reminderPresets", () => {
     expect(reminderPresets(now).map((item) => item.label)).toEqual(["Tonight", "Tomorrow", "This weekend", "Next week"]);
     expect(reminderPresets(new Date(2027, 0, 1, 19, 50))[0].label).toBe("Tomorrow");
   });
+  it("use the person's usual time, also at the weekend", () => {
+    expect(reminderPresets(now, "21:30").map(({ label, at }) => [label, at.getDay(), at.getHours(), at.getMinutes()]))
+      .toEqual([["Tonight", 5, 21, 30], ["Tomorrow", 6, 21, 30], ["This weekend", 6, 21, 30], ["Next week", 1, 21, 30]]);
+    expect(reminderPresets(new Date(2027, 0, 1, 6, 0), "07:15")[0].label).toBe("Today");
+    expect(reminderPresets(now, "25:00")).toEqual(reminderPresets(now));
+  });
   it("never says this weekend for the one after it", () => {
     const saturday = reminderPresets(new Date(2027, 0, 2, 10, 0)).find((item) => item.label.endsWith("weekend"));
     expect(saturday?.label).toBe("Next weekend");

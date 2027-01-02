@@ -1,19 +1,19 @@
 import { useEffect, useState } from "react";
-import { FlatList, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import Feather from "@expo/vector-icons/Feather";
 import FontAwesome from "@expo/vector-icons/FontAwesome";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Bookmark } from "@watchmarks/shared/database";
 import {
-  COUNTRIES, countryName, guessCountry, titleRef, watchOptions, webSearchUrl, type SimilarTitle, type TitleDetailsResponse, type TitleRef, type WatchProvidersResponse,
+  COUNTRIES, countryName, titleRef, watchOptions, webSearchUrl, type SimilarTitle, type TitleDetailsResponse, type TitleRef, type WatchProvidersResponse,
 } from "@watchmarks/shared/watch";
+import { useCountry } from "../lib/choices";
 import { errorText, getSimilarTitles, getTitleDetails, getTrailer, getWatchProviders } from "../lib/functions";
 import { color, font, space } from "../lib/theme";
-import { useStored } from "../lib/useStored";
 import { useCaptures } from "./CaptureProvider";
+import { ChoiceList } from "./ChoiceList";
 import { Cover } from "./Cover";
 import { useLibrary } from "./LibraryProvider";
-import { Button, Card, IconButton, Section, text } from "./ui";
+import { Button, Card, Section, text } from "./ui";
 
 type Loaded<T> = { data?: T; failed?: boolean };
 /** Loads one thing about a title, and never shows what belongs to an earlier one. */
@@ -45,7 +45,7 @@ export function TrailerButton({ title }: { title: TitleRef }) {
 }
 
 export function WhereToWatch({ bookmark, title }: { bookmark: Bookmark; title: TitleRef }) {
-  const [country, setCountry] = useStored("watch-country", guessCountry(), (stored) => (COUNTRIES.some((item) => item.code === stored) ? stored as string : guessCountry()));
+  const [country, setCountry] = useCountry();
   const [choosing, setChoosing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { data, failed, retry } = useFact<WatchProvidersResponse>(`${keyOf(title)}:${country}`, () => getWatchProviders(title, country));
@@ -77,25 +77,14 @@ export function WhereToWatch({ bookmark, title }: { bookmark: Bookmark; title: T
         )}
       {error && <Text accessibilityLiveRegion="polite" style={text.error}>{error}</Text>}
       {(failed || (watch && (!watch.options.length || !watch.isOwnCountry))) && <Button icon="search" label="Search the web" onPress={() => open(webSearchUrl(bookmark.title))} />}
-      {choosing && <CountryList chosen={country} onClose={() => setChoosing(false)} onChoose={(code) => { setCountry(code); setChoosing(false); }} />}
+      {choosing && <CountryList chosen={country} onClose={() => setChoosing(false)} onChoose={setCountry} />}
     </Section>
   );
 }
 
-function CountryList({ chosen, onChoose, onClose }: { chosen: string; onChoose: (code: string) => void; onClose: () => void }) {
-  const insets = useSafeAreaInsets();
-  return (
-    <Modal animationType="slide" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
-      <View style={[styles.sheet, { paddingTop: insets.top + space.md }]}>
-        <View style={[styles.line, { paddingHorizontal: space.lg }]}><Text accessibilityRole="header" style={[text.title, { flex: 1 }]}>Your country</Text><IconButton icon="x" label="Close" onPress={onClose} /></View>
-        <FlatList data={COUNTRIES} keyExtractor={(item) => item.code} contentContainerStyle={{ paddingBottom: insets.bottom + space.lg }} initialNumToRender={60} renderItem={({ item }) => (
-          <Pressable accessibilityRole="radio" accessibilityState={{ checked: item.code === chosen }} onPress={() => onChoose(item.code)} style={({ pressed }) => [styles.option, pressed && styles.dim]}>
-            <Text style={[text.body, { flex: 1, fontSize: 16 }]}>{item.name}</Text>{item.code === chosen && <Feather name="check" size={18} color={color.gold} />}
-          </Pressable>
-        )} />
-      </View>
-    </Modal>
-  );
+const COUNTRY_OPTIONS = COUNTRIES.map((item) => ({ value: item.code as string, label: item.name }));
+export function CountryList(props: { chosen: string; onChoose: (code: string) => void; onClose: () => void }) {
+  return <ChoiceList title="Your country" options={COUNTRY_OPTIONS} {...props} />;
 }
 
 /** Cast and similar titles. Neither is needed, so they stay away when they can't be loaded. */
@@ -176,8 +165,6 @@ const styles = StyleSheet.create({
   service: { flexDirection: "row", alignItems: "center", gap: space.md, minHeight: 60, paddingHorizontal: space.md },
   divided: { borderTopWidth: 1, borderTopColor: color.hairline },
   logo: { width: 36, height: 36, borderRadius: 8, backgroundColor: color.raised },
-  sheet: { flex: 1, backgroundColor: color.background, gap: space.md },
-  option: { flexDirection: "row", alignItems: "center", minHeight: 52, paddingHorizontal: space.lg },
   bleed: { marginHorizontal: -space.lg },
   rail: { gap: space.md, paddingHorizontal: space.lg },
   face: { width: 88, height: 110, borderRadius: 8, overflow: "hidden", alignItems: "center", justifyContent: "center", backgroundColor: color.raised, marginBottom: 4 },

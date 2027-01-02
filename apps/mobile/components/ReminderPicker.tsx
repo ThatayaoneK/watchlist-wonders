@@ -3,9 +3,10 @@ import { Platform, StyleSheet, Text, View } from "react-native";
 import { DateTimePickerAndroid } from "@react-native-community/datetimepicker";
 import { reminderLabel, reminderPresets } from "@watchmarks/shared/reminders";
 import { Chip, text } from "./ui";
+import { useUsualTime } from "../lib/choices";
 import { space } from "../lib/theme";
 
-const pick = (mode: "date" | "time", value: Date): Promise<Date | null> => new Promise((resolve) => DateTimePickerAndroid.open({
+export const pick = (mode: "date" | "time", value: Date): Promise<Date | null> => new Promise((resolve) => DateTimePickerAndroid.open({
   mode, value, ...(mode === "date" ? { minimumDate: new Date() } : {}),
   onChange: (event, date) => resolve(event.type === "set" && date ? date : null),
 }));
@@ -14,7 +15,8 @@ const pick = (mode: "date" | "time", value: Date): Promise<Date | null> => new P
 export function ReminderPicker({ value, onChange }: { value: Date | null; onChange: (at: Date | null) => void }) {
   const [late, setLate] = useState(false);
   const now = new Date();
-  const presets = reminderPresets(now);
+  const [usual] = useUsualTime();
+  const presets = reminderPresets(now, usual);
   const custom = value !== null && !presets.some((preset) => preset.at.getTime() === value.getTime());
   const choose = async () => {
     const start = value ?? presets[0].at;

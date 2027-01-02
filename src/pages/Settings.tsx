@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/contexts/AuthContext";
 import { useAvatar } from "@/hooks/useAvatar";
 import { Button } from "@/components/ui/button";
@@ -20,7 +20,10 @@ import { fcmService } from "@/services/fcm";
 import { DeleteAccount } from "@/features/settings/components/DeleteAccount";
 import { ConnectionsCard } from "@/features/settings/components/ConnectionsCard";
 import { DigestCard } from "@/features/settings/components/DigestCard";
-import type { Bookmark } from "@/types/database";
+import { collectionService } from "@/services/collections";
+import { PROFILE_QUERY } from "@/hooks/useDisplayName";
+import { libraryCsv, libraryFileName } from "@watchmarks/shared/libraryFile";
+import type { Bookmark, BookmarkCollection } from "@/types/database";
 
 function getErrorCode(error: unknown): string | null {
   if (!error || typeof error !== "object") return null;
@@ -32,6 +35,7 @@ const Settings = () => {
   const { user, signOut } = useAuth();
   const { avatarUrl, uploading, uploadAvatar, deleteAvatar } = useAvatar();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { toast } = useToast();
   const [isLoading, setIsLoading] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
@@ -48,7 +52,7 @@ const Settings = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const { data: publicProfile } = useQuery({
-    queryKey: ['public-profile', user?.uid],
+    queryKey: [PROFILE_QUERY, user?.uid],
     queryFn: () => socialService.getUserPublicProfile(user!.uid),
     enabled: !!user,
   });
@@ -197,7 +201,8 @@ const Settings = () => {
     e.preventDefault();
     setProfileLoading(true);
     try {
-      await socialService.savePublicProfile({ display_name: displayName || null, bio: bio || null });
+      await socialService.savePublicProfile({ display_name: displayName.trim() || null, bio: bio || null });
+      await queryClient.invalidateQueries({ queryKey: [PROFILE_QUERY, user?.uid] });
       toast({ title: "Profile saved", description: "Your public profile has been updated." });
     } catch {
       toast({ title: "Failed to save profile", description: "Could not save your profile. Please try again.", variant: "destructive" });
@@ -219,32 +224,19 @@ const Settings = () => {
   const handleExportCSV = async () => {
     setIsExporting(true);
     let bookmarks: Bookmark[];
+    let collections: BookmarkCollection[];
     try {
-      bookmarks = await bookmarkService.getAllBookmarksPaginated();
+      [bookmarks, collections] = await Promise.all([bookmarkService.getAllBookmarksPaginated(), collectionService.getCollections()]);
     } catch {
       toast({ title: "Export failed", description: "Could not load your library for export.", variant: "destructive" });
       setIsExporting(false);
       return;
     }
-    const headers = ["Title", "Type", "Provider", "Status", "Runtime (min)", "Year", "My Rating", "Notes", "Source URL", "Added"];
-    const rows = bookmarks.map((b) => [
-      `"${(b.title || "").replace(/"/g, '""')}"`,
-      b.type,
-      b.provider,
-      b.status,
-      b.runtime_minutes ?? "",
-      b.release_year ?? "",
-      b.user_rating ?? "",
-      `"${(b.notes || "").replace(/"/g, '""')}"`,
-      b.source_url ?? "",
-      b.created_at ? new Date(b.created_at).toLocaleDateString() : "",
-    ].join(","));
-    const csv = [headers.join(","), ...rows].join("\n");
-    const blob = new Blob([csv], { type: "text/csv" });
+    const blob = new Blob([libraryCsv(bookmarks, collections)], { type: "text/csv" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `watchmarks-export-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = libraryFileName();
     a.click();
     URL.revokeObjectURL(url);
     toast({ title: "Export downloaded", description: `${bookmarks.length} bookmarks exported.` });
@@ -329,7 +321,7 @@ const Settings = () => {
                     <Avatar className="h-20 w-20 ring-2 ring-border">
                       <AvatarImage src={avatarUrl || undefined} alt="Profile" />
                       <AvatarFallback className="bg-primary/10 text-primary text-2xl">
-                        {user?.email?.charAt(0).toUpperCase() || "U"}
+                        {(publicProfile?.display_name || user?.email)?.charAt(0).toUpperCase() || "U"}
                       </AvatarFallback>
                     </Avatar>
                     <button
@@ -443,6 +435,7 @@ const Settings = () => {
                     <Input
                       id="display-name"
                       placeholder="Your name"
+                      maxLength={80}
                       value={displayName}
                       onChange={(e) => setDisplayName(e.target.value)}
                     />

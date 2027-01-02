@@ -7,11 +7,13 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useAuth } from "@/contexts/AuthContext";
 import { useAvatar } from "@/hooks/useAvatar";
+import { useDisplayName } from "@/hooks/useDisplayName";
 import { useReminders } from "@/hooks/useReminders";
 import { BottomNav } from "@/components/layout/BottomNav";
 import { useToast } from "@/hooks/use-toast";
@@ -59,6 +61,7 @@ export function TopNav({ notificationCount = 0, onSearchClick, leftContent, vaul
   const searchInputRef = useRef<HTMLInputElement>(null);
   const { user, signOut } = useAuth();
   const { avatarUrl } = useAvatar();
+  const name = useDisplayName();
   const navigate = useNavigate();
   const location = useLocation();
   const { toast } = useToast();
@@ -301,11 +304,11 @@ export function TopNav({ notificationCount = 0, onSearchClick, leftContent, vaul
                     <Avatar className="h-7 w-7 cursor-pointer rounded-full ring-1 ring-white/10 group-hover:ring-white/20 transition-all duration-200">
                       <AvatarImage src={avatarUrl || undefined} alt="Profile" />
                       <AvatarFallback className="bg-[#C8A96B]/20 text-[#C8A96B] text-xs rounded-full font-semibold">
-                        {user.email?.charAt(0).toUpperCase() || "U"}
+                        {(name ?? user.email)?.charAt(0).toUpperCase() || "U"}
                       </AvatarFallback>
                     </Avatar>
-                    <span className="hidden lg:block text-[13px] text-white/70 group-hover:text-white transition-colors duration-200">
-                      Account
+                    <span className="hidden lg:block max-w-[10rem] truncate text-[13px] text-white/70 group-hover:text-white transition-colors duration-200">
+                      {name ?? "Account"}
                     </span>
                     <ChevronDown className="w-3 h-3 text-white/35 group-hover:text-white/60 transition-all duration-200 group-data-[state=open]:rotate-180" />
                   </button>
@@ -360,12 +363,13 @@ export function TopNav({ notificationCount = 0, onSearchClick, leftContent, vaul
                     <Avatar className="h-7 w-7 cursor-pointer rounded-full ring-1 ring-white/10">
                       <AvatarImage src={avatarUrl || undefined} alt="Profile" />
                       <AvatarFallback className="bg-[#C8A96B]/20 text-[#C8A96B] text-xs rounded-full font-semibold">
-                        {user.email?.charAt(0).toUpperCase() || "U"}
+                        {(name ?? user.email)?.charAt(0).toUpperCase() || "U"}
                       </AvatarFallback>
                     </Avatar>
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-44 bg-[#111114]/95 border-white/[0.06] backdrop-blur-2xl">
+                  {name && <DropdownMenuLabel className="truncate text-white">{name}</DropdownMenuLabel>}
                   <DropdownMenuItem asChild>
                     <Link to="/settings" className="text-white/75 hover:text-white cursor-pointer">
                       Account & Settings
