@@ -23,6 +23,7 @@ export { captureBookmark, onCaptureJobCreated } from "./capture/captureBookmark.
 export { confirmCandidate } from "./capture/confirmCandidate.js";
 export { onCollectionDeleted } from "./library/collections.js";
 export { retryExtraction, searchTitles } from "./capture/resolveTitle.js";
+export { readPostCall as readPost, reviewPostCall as reviewPost } from "./posts/review.js";
 export { selectResolutionCandidate } from "./resolution/events.js";
 export { tmdbProxy } from "./tmdb.js";
 export { refreshWatchAvailability } from "./availabilityRefresh.js";

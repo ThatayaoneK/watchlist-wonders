@@ -7,6 +7,7 @@ import { bookmarkGenres, isUnresolvedBookmark, MAX_COLLECTIONS } from "@watchmar
 import { Cover, ProviderBadge, tint } from "../../components/Cover";
 import { Episodes } from "../../components/Episodes";
 import { useLibrary } from "../../components/LibraryProvider";
+import { SavedFromPosts } from "../../components/Posts";
 import { useReminders } from "../../components/ReminderProvider";
 import { CastAndSimilar, Stars, TrailerButton, WhereToWatch } from "../../components/TitleFacts";
 import { Button, Card, Chip, Field, Message, Section, text, type IconName } from "../../components/ui";
@@ -140,6 +141,7 @@ export default function BookmarkScreen() {
           </Card>
         </Section>
       )}
+      <SavedFromPosts bookmark={bookmark} />
       <View style={{ gap: space.sm }}>
         {matched && <Button icon="refresh-cw" label="Wrong title? Change it" onPress={match} />}
         <Button kind="danger" icon="trash-2" label="Delete" onPress={remove} />

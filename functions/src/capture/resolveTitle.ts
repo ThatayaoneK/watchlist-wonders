@@ -20,6 +20,9 @@ import type { Extract } from "./captureBookmark";
 import { convertBookmarkToV2, legacyBookmarkHash } from "../bookmarkV2";
 import { candidateCanonicalUrl, candidateKey, candidateMedia, fallbackTitle, isPlaceholderTitle, LOOKUP_VERSION, matchedKey, parseCandidates, resolutionFields, sourceFields, sourceMedia, unionCollections, webMedia } from "./bookmarkFields";
 import { identityRef, readIdentityOwner } from "./deduplicate";
+import { keepPost } from "../posts/record";
+import { movePostLinks, toPostMatch } from "../posts/store";
+import { listedTitles } from "../extraction";
 
 export interface TitleRef { tmdbId: number; mediaType: "movie" | "tv"; seasonNumber?: number; episodeNumber?: number }
 
@@ -72,7 +75,7 @@ export async function applyTitle(uid: string, bookmarkId: string, title: TmdbMat
   const db = getFirestore();
   const ref = bookmarkRef(uid, bookmarkId);
   const key = candidateKey(title);
-  return db.runTransaction(async (tx) => {
+  const result = await db.runTransaction(async (tx) => {
     const snapshot = await tx.get(ref);
     if (!snapshot.exists) throw new HttpsError("not-found", "Bookmark not found.");
     const value = snapshot.data()!;
@@ -119,6 +122,9 @@ export async function applyTitle(uid: string, bookmarkId: string, title: TmdbMat
     if (capture?.exists) tx.update(capture.ref, { status: "saved", response: { status: "saved", captureId, bookmarkId }, updatedAt: now });
     return { status: "saved" as const, bookmarkId };
   });
+  // The choice is saved. A link that could not follow is only a way back to the post.
+  await movePostLinks(uid, bookmarkId, result.bookmarkId, title.contentType === "episode" ? null : toPostMatch(title)).catch((error) => logger.warn("[applyTitle] post links", { error: error instanceof Error ? error.name : "unknown" }));
+  return result;
 }
 
 /** "None of these": keeps the link and shows the source itself instead of a title. */
@@ -228,6 +234,10 @@ export async function retryBookmark(uid: string, bookmarkId: string, extract: Ex
   if (extraction.incomplete) throw new HttpsError("unavailable", "The title database is not reachable. Please try again.");
   const match = extraction.status === "matched" && !extraction.web ? toMatchCandidate(extraction.candidates[0]) : null;
   const key = match ? candidateKey(match) : null;
+  // The link turned out to be a list. Its titles wait for the person, and the item stays until they choose.
+  if (url && listedTitles(extraction).length) {
+    await keepPost({ uid, captureId: captureId ?? null, url, fingerprint: url, resolvedKey: sourceKeyForUrl(extraction.source.url || url), sharedText: raw?.sharedText ?? null, extraction: { ...extraction, status: "needs_selection" }, bookmarkId });
+  }
   const db = getFirestore();
   return db.runTransaction(async (tx) => {
     const snapshot = await tx.get(ref);
@@ -314,7 +324,7 @@ export async function findTitles(client: TmdbClient, query: string, year: number
 
 const HOURLY_LOOKUPS = 300;
 
-async function spendLookup(uid: string): Promise<void> {
+export async function spendLookup(uid: string): Promise<void> {
   const ref = getFirestore().doc(`captureQuotas/${uid}`);
   await getFirestore().runTransaction(async (tx) => {
     const hour = Math.floor(Date.now() / 3_600_000);

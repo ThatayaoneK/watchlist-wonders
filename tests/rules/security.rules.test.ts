@@ -288,6 +288,15 @@ describe("explicit user subcollection contracts", () => {
     }
   });
 
+  it("shows a saved post to its owner only, and lets nobody change it", async () => {
+    await seed(`users/${ALICE}/captures/post_a`, { record: "post", caption: "1. Dark" });
+    const mine = testEnv.authenticatedContext(ALICE).firestore().collection(`users/${ALICE}/captures`).where("record", "==", "post");
+    await assertSucceeds(mine.get());
+    await assertFails(testEnv.authenticatedContext(ALICE).firestore().doc(`users/${ALICE}/captures/post_a`).update({ caption: "x" }));
+    await assertFails(testEnv.authenticatedContext(BOB).firestore().doc(`users/${ALICE}/captures/post_a`).get());
+    await assertFails(testEnv.authenticatedContext(BOB).firestore().collection(`users/${ALICE}/captures`).get());
+  });
+
   it("keeps capture jobs completely server-only", async () => {
     await seed("captureJobs/job-a", { uid: ALICE, state: "queued" });
     const ref = testEnv.authenticatedContext(ALICE).firestore().doc("captureJobs/job-a");

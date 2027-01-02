@@ -3,7 +3,7 @@ import { defineSecret } from "firebase-functions/params";
 import * as logger from "firebase-functions/logger";
 import { extractSharedUrl, type SourceKind } from "@watchmarks/shared";
 import { UnsafeUrlError, validateExternalUrl } from "./enrichment/ssrfGuard";
-import { extractContent, type Extraction, type ExtractionInput, type TitleCandidate } from "./extraction";
+import { extractContent, listedTitles, type Extraction, type ExtractionDeps, type ExtractionInput, type TitleCandidate } from "./extraction";
 import { geminiClient, loadPicture } from "./extraction/recognise";
 import { redactError, redactUrlForLog } from "./lib/logSafety";
 import type { ConfidenceBand, ResolutionStatus } from "./resolution/scoring";
@@ -63,6 +63,8 @@ export interface EnrichResponse {
   sourceKind?: SourceKind;
   sourceTitle?: string;
   sourceAuthor?: string;
+  /** Titles a list names. The person chooses from them after saving the post. */
+  listedTitles?: string[];
   error?: { message: string };
 }
 
@@ -129,6 +131,7 @@ export function toEnrichResponse(extraction: Extraction): EnrichResponse {
     sourceKind: source.kind,
     sourceTitle: optional(source.title),
     sourceAuthor: optional(source.author),
+    listedTitles: listedTitles(extraction).map((title) => title.candidates[0]?.title ?? title.title),
   };
 }
 
@@ -136,14 +139,17 @@ const secret = (param: { value(): string }): string | null => {
   try { return param.value() || null; } catch { return null; }
 };
 
-/** Runs extraction with the deployed provider keys. */
-export async function runExtraction(input: ExtractionInput): Promise<Extraction> {
+/** The deployed provider keys. */
+export function extractionDeps(): ExtractionDeps {
   const gemini = secret(geminiApiKey);
-  return extractContent(input, {
+  return {
     tmdbApiKey: secret(tmdbApiKey), youtubeApiKey: secret(youtubeApiKey),
     recognise: gemini ? { ask: geminiClient(gemini), loadPicture } : null,
-  });
+  };
 }
+
+/** Runs extraction with the deployed provider keys. */
+export const runExtraction = (input: ExtractionInput): Promise<Extraction> => extractContent(input, extractionDeps());
 
 export async function runEnrichmentRequest(data: { url?: unknown; title?: unknown }): Promise<EnrichResponse> {
   const typedTitle = typeof data.title === "string" ? data.title.trim().slice(0, 300) : "";

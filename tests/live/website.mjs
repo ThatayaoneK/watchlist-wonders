@@ -70,6 +70,13 @@ await temporaryPerson(async ({ email, password, library, picture, exists }) => {
       report(true, `Similar titles: ${await similar.count()}`);
     }
 
+    await page.goto(`${SITE}/share-target?text=${encodeURIComponent("Three to watch:\n1. Prision Break\n2. Severance\n3. Interstellar")}`);
+    await page.waitForURL("**/post/**", { timeout: 60_000 });
+    await page.getByRole("button", { name: "Save 3 titles" }).click({ timeout: 20_000 });
+    await page.getByText("3 titles saved.").first().waitFor({ timeout: 30_000 });
+    const names = (await library()).map((item) => item.media?.title);
+    report(["Prison Break", "Severance", "Interstellar"].every((name) => names.includes(name)), "A post with three titles is saved as three items");
+
     await page.goto(`${SITE}/library`);
     await page.getByRole("button", { name: "Select", exact: true }).click({ timeout: 20_000 });
     await page.getByRole("checkbox", { name: "Parasite" }).first().click();

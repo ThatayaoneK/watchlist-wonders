@@ -7,7 +7,7 @@ Capture v2 is the canonical ingestion boundary for web paste, PWA share, mobile 
 1. A client sends `captureBookmark` with a UUID `requestId`, source payload, surface, and client timestamp.
 2. The callable validates the strict shared schema and transactionally writes an owner-readable capture receipt plus a server-only job. Reusing a request ID returns the stored response and cannot enqueue a second job.
 3. `onCaptureJobCreated` performs extraction and resolution outside the share-sheet acknowledgement window.
-4. The worker writes a Bookmark v2 document and changes the capture response to `saved`, `needs_selection`, `unresolved`, or `duplicate`.
+4. The worker writes a Bookmark v2 document and changes the capture response to `saved`, `needs_selection`, `unresolved`, or `duplicate`. A post that names several titles becomes a list to choose from instead (see `shared-posts.md`).
 5. A client can observe `users/{uid}/captures/{captureId}`. Candidate choices go through `confirmCandidate`; the callable verifies that the candidate was actually offered for that capture before writing protected resolution fields.
 
 `processing` is the acknowledgement-only state. Terminal responses use the four product outcomes above. Web paste, PWA share, and manual save now use this path. The Expo mobile package exposes the same callable contract for the native share-intent integration.

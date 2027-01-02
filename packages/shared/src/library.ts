@@ -116,7 +116,7 @@ function relevance(bookmark: Bookmark, term: string): number {
   const { metadata } = bookmark;
   const searchable = [
     title, bookmark.provider, bookmark.type, ...bookmark.tags, ...bookmark.mood_tags, ...bookmarkGenres(bookmark),
-    metadata?.source_title, metadata?.source_author, metadata?.original_title, bookmark.notes,
+    metadata?.source_title, metadata?.source_author, metadata?.original_title, bookmark.notes, term.includes(".") ? bookmark.source_url : null,
   ].filter((value): value is string => typeof value === "string").map(normalize);
   if (title === term) return 0;
   if (title.startsWith(term)) return 1;

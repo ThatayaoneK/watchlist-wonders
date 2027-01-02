@@ -13,3 +13,4 @@ export * from "./reminders";
 export * from "./picks";
 export * from "./episodes";
 export * from "./watch";
+export * from "./posts";

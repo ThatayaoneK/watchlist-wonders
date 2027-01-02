@@ -3,7 +3,7 @@ import { AppState } from "react-native";
 import { uuid } from "expo-modules-core";
 import { doc, onSnapshot } from "firebase/firestore";
 import {
-  CaptureBookmarkResponseSchema, extractSharedUrl, type CaptureBookmarkRequest, type CaptureRecordStatus,
+  extractSharedUrl, readCaptureOutcome, type CaptureBookmarkRequest, type CaptureRecordStatus,
 } from "@watchmarks/shared/capture";
 import ShareInbox from "../modules/share-inbox";
 import type { InboxEntry } from "../lib/captureInbox";
@@ -11,7 +11,7 @@ import { db } from "../lib/firebase";
 import { inbox, watchInbox } from "../lib/inbox";
 import { useOnline } from "../lib/online";
 
-export interface TrackedCapture { id: string; label: string; status: CaptureRecordStatus; bookmarkId: string | null }
+export interface TrackedCapture { id: string; label: string; status: CaptureRecordStatus; bookmarkId: string | null; /** Set when the post names several titles to choose from. */ postId?: string }
 
 interface Captures {
   waiting: InboxEntry[];
@@ -38,11 +38,10 @@ export function CaptureProvider({ uid, children }: { uid: string; children: Reac
     setRecent((items) => [{ id, label, status: "processing" as const, bookmarkId: null }, ...items.filter((item) => item.id !== id)].slice(0, 20));
     watchers.current.get(id)?.();
     watchers.current.set(id, onSnapshot(doc(db, "users", uid, "captures", id), (snapshot) => {
-      const parsed = CaptureBookmarkResponseSchema.safeParse(snapshot.data()?.response);
-      const status = snapshot.data()?.status === "failed" ? "failed" : parsed.success ? parsed.data.status : "processing";
-      if (status === "processing") return;
+      const outcome = readCaptureOutcome(id, snapshot.data());
+      if (!outcome) return;
       setRecent((items) => items.map((item) => item.id === id
-        ? { ...item, status, bookmarkId: parsed.success && "bookmarkId" in parsed.data ? parsed.data.bookmarkId : null } : item));
+        ? { ...item, status: outcome.status, bookmarkId: "bookmarkId" in outcome ? outcome.bookmarkId : null, ...(outcome.status === "needs_review" ? { postId: outcome.postId } : {}) } : item));
       watchers.current.get(id)?.();
       watchers.current.delete(id);
     }, () => { watchers.current.delete(id); }));
@@ -100,10 +99,12 @@ export function CaptureProvider({ uid, children }: { uid: string; children: Reac
         const url = extractSharedUrl(null, text) ?? undefined;
         const title = text.replace(/https?:\/\/\S+/g, "").trim().slice(0, 300);
         if (!url && !title) throw new Error("Paste a link or type a title.");
+        // A whole caption is the words of a post, and can name several titles. A short text is the title itself.
+        const isCaption = title.length > 80 || /\n/.test(text);
         const requestId = uuid.v4();
         await add({
-          requestId, surface: "manual", clientCapturedAt: new Date().toISOString(), ...(url ? { url } : { sharedText: text.slice(0, 10_000) }),
-          ...(title ? { titleOverride: title } : {}), ...(collectionId ? { collectionIds: [collectionId] } : {}),
+          requestId, surface: "manual", clientCapturedAt: new Date().toISOString(), ...(url ? { url } : {}), ...(!url || isCaption ? { sharedText: text.slice(0, 10_000) } : {}),
+          ...(title && !isCaption ? { titleOverride: title } : {}), ...(collectionId ? { collectionIds: [collectionId] } : {}),
         });
         return requestId;
       },
