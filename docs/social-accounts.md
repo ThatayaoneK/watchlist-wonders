@@ -19,13 +19,13 @@ When the caption does not name the title, the picture or video of the post is sh
 
 - **Comments on other people's posts.** Instagram only tells us about a comment there when it mentions the Watchmarks account and the post is public. Its documented event then holds the number of the comment and of the post, but not who wrote it, so we cannot know whose library it belongs to. The code asks Instagram for the writer and saves only when it gets an answer. TikTok sends no event at all. It has a Mentions API for approved business apps, but other companies that use it say a mention shows up 24 to 48 hours late. It is not built, because TikTok's own pages for it could not be read when this was written.
 - **Which post it was.** For a mention on somebody else's post, Instagram's documented fields are the caption, the user name and sometimes the picture, not the link. The item is then saved without its source link.
-- **TikTok captions.** TikTok gives a link without a caption. The caption and cover are read from the public embed page, as in `capture-pipeline.md`. When neither names the title, a screenshot in the same chat is recognised.
+- **TikTok captions.** TikTok gives a link without a caption, so most shared videos are saved as "title not known yet". A screenshot in the same chat is recognised.
 - **Saved posts and collections.** No official interface was found. People can import their own data download at `/import?from=social`.
 - Private posts, and Story mentions.
 - **Writing first.** Instagram allows one reply to a comment within 7 days, and messages within 24 hours after the person wrote. TikTok allows messages within 48 hours.
 - **TikTok accounts from the EEA, Switzerland or the UK** cannot use the message interface. A company that serves US accounts needs a second review.
 
-Watchmarks never asks for a social password. It does not scrape, with one exception the owner allowed: the caption and cover on TikTok's public embed page.
+Watchmarks never asks for a social password and does not scrape.
 
 ## Set up Instagram
 

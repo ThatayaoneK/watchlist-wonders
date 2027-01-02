@@ -28,13 +28,17 @@ const cases = [
     console.log(`SITE  ${new URL(url).hostname}${new URL(url).pathname}: ${answer}`);
   }
   console.log(`Pictures and videos are ${process.env.GEMINI_API_KEY ? "looked at" : "not looked at: no GEMINI_API_KEY"}.`);
-  // TEMPORARY: what TikTok's embed page holds.
-  for (const id of ["7267981440497782058", "7620883900390264084"]) {
-    const answer = await fetchUrl(`https://www.tiktok.com/embed/v2/${id}`, { maxRedirects: 5 }).catch((error) => ({ status: error.code ?? error.message, url: "", text: () => "" }));
-    console.log(`EMBED ${id}: ${answer.status} ${answer.url}`);
-    for (let html = answer.text().replace(/\s+/g, " "), at = 0; at < html.length; at += 1500) console.log(`EMBED ${html.slice(at, at + 1500)}`);
+  // TEMPORARY: the shape of TikTok's embed page, and where short links lead.
+  for (const id of ["7267981440497782058", "6718335390845095173"]) {
+    const answer = await fetchUrl(`https://www.tiktok.com/embed/v2/${id}`, { maxRedirects: 5 }).catch((error) => ({ status: error.code ?? error.message, text: () => "" }));
+    const html = answer.text();
+    const state = html.match(/<script[^>]*__FRONTITY_CONNECT_STATE__[^>]*>([\s\S]*?)<\/script>/);
+    console.log(`EMBED ${id}: ${answer.status} ${html.length} state ${Boolean(state)}`);
+    if (state) for (const [key, page] of Object.entries(JSON.parse(state[1]).source?.data ?? {})) console.log(`EMBED ${key} ${Object.keys(page)} ${JSON.stringify(page.videoData ?? null).slice(0, 2500)}`);
   }
-  process.exit(0);
+  for (const url of ["https://vm.tiktok.com/ZTR45GpSF/", "https://vt.tiktok.com/ZSe4FqkKd", "https://www.tiktok.com/t/ZTRC5xgJp"]) {
+    console.log(`SHORT ${url}: ${await fetchUrl(url, { maxRedirects: 5 }).then((r) => `${r.status} ${r.url.slice(0, 200)}`, (error) => `${error.code} ${error.message}`)}`);
+  }
   for (const [name, input, expected] of cases) {
     const result = await runExtraction({ url: null, text: null, title: null, typedTitle: null, ...input }).catch((error) => ({ status: `error ${error.name}`, candidates: [] }));
     const [first] = result.candidates;
