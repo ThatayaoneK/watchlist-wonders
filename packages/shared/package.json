@@ -105,6 +105,11 @@
       "types": "./dist/types/episodes.d.ts",
       "import": "./dist/esm/episodes.js",
       "require": "./dist/cjs/episodes.js"
+    },
+    "./posts": {
+      "types": "./dist/types/posts.d.ts",
+      "import": "./dist/esm/posts.js",
+      "require": "./dist/cjs/posts.js"
     }
   },
   "dependencies": {

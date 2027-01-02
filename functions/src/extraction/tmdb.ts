@@ -64,6 +64,8 @@ export interface TmdbClient {
   byImdbId(imdbId: string): Promise<{ title: TmdbTitle; episode: TmdbEpisode | null } | null>;
   byId(mediaType: MediaKind, id: number): Promise<{ title: TmdbTitle; details: TmdbDetails } | null>;
   episode(showId: number, season: number, episode: number): Promise<TmdbEpisode | null>;
+  /** Names a title has in other countries. */
+  alternativeTitles(mediaType: MediaKind, id: number): Promise<string[]>;
 }
 
 export function createTmdbClient(fetcher: Fetcher, apiKey: string): TmdbClient {
@@ -130,6 +132,11 @@ export function createTmdbClient(fetcher: Fetcher, apiKey: string): TmdbClient {
           title: text(raw.name), runtimeMinutes: number(raw.runtime) || null,
         },
       };
+    },
+    async alternativeTitles(mediaType, id) {
+      const raw = await get(`/${mediaType}/${id}/alternative_titles`);
+      const found = raw?.titles ?? raw?.results;
+      return (Array.isArray(found) ? found : []).map((item) => text((item as Json | null)?.title)).filter((item): item is string => item !== null).slice(0, 60);
     },
     async episode(showId, season, episode) {
       const raw = await get(`/tv/${showId}/season/${season}/episode/${episode}`);

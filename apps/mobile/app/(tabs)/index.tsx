@@ -12,6 +12,7 @@ import { Bell } from "../../components/Bell";
 import { Cover, ProviderBadge } from "../../components/Cover";
 import { useDock } from "../../components/Dock";
 import { useLibrary } from "../../components/LibraryProvider";
+import { PostResults, PostsToReview } from "../../components/Posts";
 import { useSelection } from "../../components/Selection";
 import { Waiting } from "../../components/Waiting";
 import { Button, Chip, Field, Glow, IconButton, Message, text } from "../../components/ui";
@@ -50,6 +51,7 @@ export default function LibraryScreen() {
   const collectionName = params.collection === "none" ? "Not in a collection" : collections.find((item) => item.id === params.collection)?.name;
   const filterCount = Object.values(filters).filter(Boolean).length;
   const browsing = !search.trim() && !filterCount && !params.collection;
+  const searchesPosts = Boolean(search.trim()) && !filterCount && !params.collection;
   const toggle = (key: keyof LibraryFilters, value: string) => setFilters((old) => ({ ...old, [key]: old[key] === value ? undefined : value }));
   const clear = () => { setFilters({}); setSearch(""); router.setParams({ collection: undefined }); };
   const open = (id: string) => router.push(`/bookmark/${id}`);
@@ -108,6 +110,7 @@ export default function LibraryScreen() {
           ListHeaderComponent={bookmarks.length === 0 ? <Waiting /> : (
             <View style={styles.lead}>
               {browsing && <Waiting />}
+              {browsing && <PostsToReview />}
               {browsing && next && <Featured pick={next} onPress={() => open(next.bookmark.id)} />}
               {browsing && next && <Button icon="moon" label="Help me pick something" onPress={() => router.push("/tonight")} />}
               {browsing && hidden.length > 0 && <HiddenItems items={hidden} />}
@@ -142,7 +145,8 @@ export default function LibraryScreen() {
               </View>
             </View>
           )}
-          ListEmptyComponent={bookmarks.length
+          ListFooterComponent={searchesPosts ? <PostResults search={search} bookmarks={bookmarks} alone={!shown.length} /> : null}
+          ListEmptyComponent={searchesPosts ? null : bookmarks.length
             ? <Message icon="search" title="Nothing matches" detail="Try another search or fewer filters." />
             : <Message icon="bookmark" title="Your library is ready for its first save" detail="In any app, tap Share and choose Watchmarks. You can also paste a link here." action={{ label: "Add something", onPress: () => router.push("/add") }} />}
         />

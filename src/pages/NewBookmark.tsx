@@ -195,13 +195,15 @@ const NewBookmark = () => {
         requestId: manualRequestIdRef.current,
         url: link,
         ...(link ? {} : { sharedText: bookmarkData.release_year ? `${bookmarkData.title} (${bookmarkData.release_year})` : bookmarkData.title }),
-        ...(titleWasTyped && !picked ? { titleOverride: bookmarkData.title } : {}),
+        // A title that was picked here is the one to save, also when the link names more.
+        ...(picked ? pickedByPersonRef.current && { titleOverride: picked.title } : titleWasTyped && { titleOverride: bookmarkData.title }),
         sharedTitle: bookmarkData.title,
         ...(collectionIds.length ? { collectionIds } : {}),
         surface: "manual",
         clientCapturedAt: new Date().toISOString(),
       });
       if (capture.status === "processing") throw new Error("This is still being saved. Check your library in a moment.");
+      if (capture.status === "needs_review") return capture;
       const isDuplicate = capture.status === "duplicate";
       // The title the person picked here wins over whatever the server found on its own.
       const matched = picked && !isDuplicate && pickedByPersonRef.current
@@ -229,6 +231,11 @@ const NewBookmark = () => {
       setUploadProgress(0);
       // The next save on this page is a new one.
       manualRequestIdRef.current = crypto.randomUUID();
+      if ("postId" in bookmark) {
+        toast({ title: "This post names several titles", description: notes.trim() ? "Choose which to save. Your note can be added to a title after that." : "Choose which to save." });
+        navigate(`/post/${bookmark.postId}`, { replace: true });
+        return;
+      }
       toast(savedAsDuplicateRef.current
         ? { title: "Already in your library", description: `"${bookmark.title}" was saved before.` }
         : { title: "Saved to watchlist!", description: `"${bookmark.title}" added successfully.` });

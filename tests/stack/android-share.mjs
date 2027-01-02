@@ -13,7 +13,8 @@ async function list(path) {
   return ((await response.json()).documents ?? []).map((item) => ({ id: item.name.split("/").pop(), ...item.fields }));
 }
 let uid;
-const captures = () => list(`users/${uid}/captures`);
+// What a post said is kept in the same place. Only the shares themselves are counted.
+const captures = async () => (await list(`users/${uid}/captures`)).filter((item) => item.record?.stringValue !== "post");
 const captured = (url) => async () => (await captures()).filter((item) => item.raw.mapValue.fields.url?.stringValue === url);
 /** Resolves with the finished captures of one address. */
 const finished = (url, count = 1) => until(`${count} finished capture(s) of ${url}`, async () => {
@@ -313,7 +314,7 @@ await step("Deleting the account removes the library and ends on the sign-in scr
   await see("Continue with Google", 120);
   assert.equal((await list(`users/${uid}/bookmarks`)).length, 0);
   assert.equal((await list(`users/${uid}/pictures`)).length, 0);
-  assert.equal((await captures()).length, 0);
+  assert.equal((await list(`users/${uid}/captures`)).length, 0);
 });
 
 writeFileSync(`${OUT}/results.txt`, `${results.join("\n")}\n`);

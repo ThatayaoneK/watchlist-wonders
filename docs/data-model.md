@@ -21,6 +21,9 @@ share payloads belong in `users/{uid}/captures`, referenced by `source.captureId
 New writes must not add legacy aliases such as `source_url`, `metadata.tmdb_id`,
 `canonical_entity`, `queue_status`, `enriched_at`, or top-level `availability`.
 
+Shared posts, with their words and the titles they name, are described in
+`shared-posts.md`.
+
 ## Compatibility window
 
 The web service reads both v1 and v2 and maps both into the existing UI view

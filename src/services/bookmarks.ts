@@ -222,15 +222,18 @@ export const bookmarkService = {
     const isShow = bookmark.type === "series" || bookmark.type === "episode";
     const tmdbUrl = Number.isInteger(tmdbId) && tmdbId > 0 ? `https://www.themoviedb.org/${isShow ? "tv" : "movie"}/${tmdbId}` : null;
     const url = bookmark.source_url || tmdbUrl;
-    const capture = await captureAndWait({
+    const request = {
       requestId: crypto.randomUUID(),
       ...(url ? { url } : { sharedText: bookmark.release_year ? `${bookmark.title} (${bookmark.release_year})` : bookmark.title, titleOverride: bookmark.title }),
       sharedTitle: bookmark.title,
-      surface: "manual",
+      surface: "manual" as const,
       clientCapturedAt: new Date().toISOString(),
       ...(bookmark.collection_ids?.length ? { collectionIds: bookmark.collection_ids } : {}),
-    });
-    if (capture.status === "processing") throw new Error("This is still being saved. Check your library in a moment.");
+    };
+    let capture = await captureAndWait(request);
+    // The link names several titles. Those wait for a choice, and what was asked for here is this one item.
+    if (capture.status === "needs_review") capture = await captureAndWait({ ...request, requestId: crypto.randomUUID(), titleOverride: bookmark.title });
+    if (capture.status === "processing" || capture.status === "needs_review") throw new Error("This is still being saved. Check your library in a moment.");
     if (capture.status === "duplicate") return this.getBookmark(capture.bookmarkId);
     const own: Partial<Bookmark> = {
       ...(bookmark.status && bookmark.status !== "backlog" ? { status: bookmark.status } : {}),

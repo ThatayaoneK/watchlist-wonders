@@ -20,6 +20,13 @@ export function cleanText(value: unknown, maxLength = 5000): string | null {
   return text ? text.slice(0, maxLength) : null;
 }
 
+/** Keeps line breaks and spacing, which lists in captions depend on. */
+export function rawText(value: unknown, maxLength = 20_000): string | null {
+  if (typeof value !== "string") return null;
+  const text = decodeEntities(value);
+  return text.trim() ? text.slice(0, maxLength) : null;
+}
+
 export const stripTags = (value: string): string => value.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, " ");
 
 export function absoluteHttpUrl(value: unknown, base: string): string | null {
@@ -45,6 +52,9 @@ export interface StructuredTitle {
 export interface PageMetadata {
   title: string | null;
   description: string | null;
+  /** The same two with their line breaks. */
+  rawTitle: string | null;
+  rawDescription: string | null;
   image: string | null;
   canonicalUrl: string | null;
   ogType: string | null;
@@ -140,7 +150,10 @@ export function parsePage(html: string, baseUrl: string): PageMetadata {
   const content = objects.find((item) => typesOf(item).some((type) => /^(Movie|TVSeries|TVEpisode|TVSeason|VideoObject|\w*Article|BlogPosting|Review)$/.test(type))) ?? {};
   const first = (...keys: string[]) => keys.map((key) => cleanText(meta.get(key))).find(Boolean) ?? null;
   const author = record([content.author].flat()[0]);
+  const raw = (...keys: string[]) => keys.map((key) => rawText(meta.get(key))).find(Boolean) ?? null;
   return {
+    rawTitle: raw("og:title", "twitter:title"),
+    rawDescription: raw("og:description", "twitter:description", "description"),
     title: (first("og:title", "twitter:title") ?? cleanText(content.headline) ?? cleanText(content.name)
       ?? cleanText(markup.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]))?.slice(0, 500) ?? null,
     description: first("og:description", "twitter:description") ?? cleanText(content.description) ?? first("description"),

@@ -5,6 +5,7 @@ import type {
   CaptureMatchCandidate, RetryExtractionResponse, SelectTitleResponse, SocialLinkCodeResponse, SocialPlatform,
   SocialStatusResponse, TitleSearchRequest, TitleSearchResponse,
 } from "@watchmarks/shared/capture";
+import type { ReadPostRequest, ReadPostResponse, ReviewPostRequest, ReviewPostResponse } from "@watchmarks/shared/posts";
 
 export interface EnrichResponse {
   [key: string]: unknown;
@@ -33,6 +34,10 @@ export const skipResolutionSelection = async (bookmarkId: string): Promise<void>
 };
 
 export const retryExtraction = (bookmarkId: string): Promise<RetryExtractionResponse> => call("retryExtraction", { bookmarkId });
+
+/** Reads a saved post again, or reads text that was pasted for it. */
+export const readPost = (request: ReadPostRequest): Promise<ReadPostResponse> => call("readPost", request);
+export const reviewPost = (request: ReviewPostRequest): Promise<ReviewPostResponse> => call("reviewPost", request);
 
 export async function searchTitles(query: string): Promise<CaptureMatchCandidate[]> {
   const year = query.match(/\((\d{4})\)\s*$/)?.[1];

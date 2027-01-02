@@ -20,6 +20,8 @@ export interface SourceDetails {
   title: string | null;
   author: string | null;
   description: string | null;
+  /** The words of the post exactly as it has them, line breaks included. */
+  caption?: string | null;
   thumbnailUrl: string | null;
   durationSeconds: number | null;
   publishedAt: string | null;

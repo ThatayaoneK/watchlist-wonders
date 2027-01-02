@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { TmdbCandidatePicker } from "@/components/bookmarks/TmdbCandidatePicker";
 import { detectProvider } from "@/lib/utils";
 import { captureAndWait, confirmCaptureCandidate } from "@/services/captureShare";
-import { extractSharedUrl, type CaptureBookmarkResponse } from "@watchmarks/shared/capture";
+import { extractSharedUrl, type CaptureBookmarkResponse, type CaptureOutcome } from "@watchmarks/shared/capture";
 import type { Bookmark } from "@/types/database";
 import { storage } from "@/lib/storage";
 
@@ -52,7 +52,7 @@ const ShareTarget = () => {
   const [viewState, setViewState] = useState<ShareViewState>("capturing");
   const [captureError, setCaptureError] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
-  const [captureResult, setCaptureResult] = useState<CaptureBookmarkResponse | null>(null);
+  const [captureResult, setCaptureResult] = useState<CaptureOutcome | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [isSelecting, setIsSelecting] = useState(false);
   const captureStartedRef = useRef(false);
@@ -144,6 +144,9 @@ const ShareTarget = () => {
         await queryClient.invalidateQueries({ queryKey: ["bookmarks"] });
 
         switch (result.status) {
+          case "needs_review":
+            navigate(`/post/${result.postId}`, { replace: true });
+            break;
           case "saved":
             setViewState("saved");
             toast({ title: "Saved", description: "Added to your watchlist." });

@@ -1,7 +1,8 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Image } from "react-native";
 import type { BookmarkCollection } from "@watchmarks/shared/database";
-import { watchBookmarks, watchCollections, type StoredBookmark } from "../lib/library";
+import type { SourcePost } from "@watchmarks/shared/posts";
+import { watchBookmarks, watchCollections, watchPosts, type StoredBookmark } from "../lib/library";
 import { coverUrl } from "../lib/cover";
 import { keepsCopies, setKeepsCopies } from "../lib/sync";
 
@@ -10,6 +11,8 @@ interface Library {
   /** Put in the vault on the website, and left out of everything else. */
   hidden: StoredBookmark[];
   collections: BookmarkCollection[];
+  /** The posts that were shared, with their words and the titles they name. Null until they are loaded. */
+  posts: SourcePost[] | null;
   failed: boolean;
   /** True while what is shown is the copy on this phone. */
   offline: boolean;
@@ -24,6 +27,7 @@ const LibraryContext = createContext<Library | null>(null);
 export function LibraryProvider({ children }: { children: ReactNode }) {
   const [all, setAll] = useState<StoredBookmark[] | null>(null);
   const [collections, setCollections] = useState<BookmarkCollection[]>([]);
+  const [posts, setPosts] = useState<SourcePost[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [offline, setOffline] = useState(false);
   const [kept, setKept] = useState<boolean | null>(null);
@@ -33,7 +37,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     setFailed(false);
     const stopItems = watchBookmarks((items) => { setFailed(false); setAll(items); }, (live) => setOffline(!live), () => setFailed(true));
     const stopCollections = watchCollections(setCollections, () => setFailed(true));
-    return () => { stopItems(); stopCollections(); };
+    // The library works without them, so a problem here does not hide it.
+    const stopPosts = watchPosts(setPosts, () => setPosts((current) => current ?? []));
+    return () => { stopItems(); stopCollections(); stopPosts(); };
   }, [run]);
 
   useEffect(() => { void keepsCopies().then(setKept); }, []);
@@ -45,7 +51,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     return () => { active = false; };
   }, [covers]);
 
-  const value = useMemo(() => ({ items: all && all.filter((item) => !item.bookmark.is_vaulted), hidden: (all ?? []).filter((item) => item.bookmark.is_vaulted), collections, failed, offline, kept, setKept: async (keep: boolean) => { await setKeepsCopies(keep); setKept(keep); }, retry: () => setRun((count) => count + 1) }), [all, collections, failed, offline, kept]);
+  const value = useMemo(() => ({ items: all && all.filter((item) => !item.bookmark.is_vaulted), hidden: (all ?? []).filter((item) => item.bookmark.is_vaulted), collections, posts, failed, offline, kept, setKept: async (keep: boolean) => { await setKeepsCopies(keep); setKept(keep); }, retry: () => setRun((count) => count + 1) }), [all, collections, posts, failed, offline, kept]);
   return <LibraryContext.Provider value={value}>{children}</LibraryContext.Provider>;
 }
 

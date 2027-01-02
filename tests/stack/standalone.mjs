@@ -63,6 +63,22 @@ assert.ok(!JSON.stringify((await getFirestore().collection(`users/${localId}/cap
 await runCaptureJob(job.ref);
 assert.equal((await job.ref.get()).get("request.image"), undefined);
 assert.equal((await library()).length, 3);
+
+// A post with a list waits for a choice, and each chosen title becomes an item of its own.
+setCaptureStarter(() => undefined);
+const list = randomUUID();
+await enqueueCapture(localId, { requestId: list, surface: "android_share", clientCapturedAt: new Date().toISOString(), sharedText: "Watch these:\n1. Arrival\n2. Dune\n3. Heat" });
+await runCaptureJob((await getFirestore().collection("captureJobs").where("uid", "==", localId).where("state", "==", "queued").get()).docs[0].ref);
+const shared = (await getFirestore().doc(`users/${localId}/captures/${list}`).get()).data();
+assert.equal(shared.status, "needs_review");
+assert.deepEqual(shared.response, { status: "processing", captureId: list });
+const titlesOf = async () => (await getFirestore().doc(`users/${localId}/captures/${shared.postId}`).get()).get("titles");
+assert.deepEqual((await titlesOf()).map((item) => [item.title, item.status]), [["Arrival", "pending"], ["Dune", "saved"], ["Heat", "saved"]]);
+assert.deepEqual((await call("reviewPost", { postId: shared.postId, action: "save", titleIds: [(await titlesOf())[0].id] })).body.result, { ok: true, saved: 1, already: 0 });
+assert.equal((await library()).length, 4);
+assert.equal((await post(`${base}/reviewPost`, { data: { postId: shared.postId, action: "delete" } })).status, 401);
+assert.equal((await call("readPost", { postId: shared.postId, method: "transcript", text: "1. Dune\n2. Heat" })).body.result.added, 0);
+
 // Deleting an account leaves nothing of it, and nothing of anyone else is touched.
 const db = getFirestore();
 const other = "someone-else";

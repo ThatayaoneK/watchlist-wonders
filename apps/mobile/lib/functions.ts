@@ -14,6 +14,7 @@ import {
   type TitleSearchResponse,
 } from "@watchmarks/shared/capture";
 import { trailerLinks, type SimilarTitle, type TitleDetailsResponse, type TitleRef, type TrailerResponse, type WatchProvidersResponse } from "@watchmarks/shared/watch";
+import type { ReadPostRequest, ReadPostResponse, ReviewPostRequest, ReviewPostResponse } from "@watchmarks/shared/posts";
 import { functions } from "./firebase";
 
 async function call<Request extends object, Response>(name: string, data: Request, timeout = 70_000): Promise<Response> {
@@ -32,6 +33,10 @@ export const keepAsLink = (bookmarkId: string): Promise<SelectTitleResponse> =>
   call("selectResolutionCandidate", { bookmarkId, action: "manual" });
 
 export const retryExtraction = (bookmarkId: string): Promise<RetryExtractionResponse> => call("retryExtraction", { bookmarkId });
+
+/** Reads a saved post again, or reads text that was pasted for it. */
+export const readPost = (request: ReadPostRequest): Promise<ReadPostResponse> => call("readPost", request);
+export const reviewPost = (request: ReviewPostRequest): Promise<ReviewPostResponse> => call("reviewPost", request);
 
 export async function searchTitles(text: string): Promise<CaptureMatchCandidate[]> {
   const match = text.match(/^(.*\S)\s*\((\d{4})\)\s*$/);

@@ -9,6 +9,7 @@ import { FindDetails } from "../components/FindDetails";
 import { HiddenItems } from "../components/HiddenItems";
 import { Selectable, SelectButton } from "../components/Selectable";
 import { LibraryRail } from "../components/LibraryRail";
+import { PostsToReview } from "@/features/posts/PostsToReview";
 
 export default function LibraryPage() {
   // Every page is loaded, because a pick from only the newest items would not be a fair one.
@@ -60,6 +61,7 @@ export default function LibraryPage() {
           </div>
         </div>
         {(lookedUp || uniqueBookmarks.some(canLookUp) || query.hasNextPage) && <FindDetails known={uniqueBookmarks.some(canLookUp)} onStart={() => setLookedUp(true)} />}
+        <PostsToReview bookmarks={uniqueBookmarks} ready={query.isComplete} />
         <HiddenItems bookmarks={uniqueBookmarks} />
         <LibraryRail title="Continue Watching" bookmarks={groups.continueWatching} />
         <LibraryRail title="Recently Saved" bookmarks={groups.recentlySaved} />

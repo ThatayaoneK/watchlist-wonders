@@ -8,6 +8,7 @@ export const queryKeys = {
   },
   collections: ["collections"] as const,
   captures: ["captures"] as const,
+  posts: ["posts"] as const,
   social: ["social"] as const,
   profile: {
     current: ["profile", "current"] as const,

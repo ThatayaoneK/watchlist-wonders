@@ -6,10 +6,13 @@ import {
   CaptureBookmarkRequestSchema,
   sourceKeyForUrl,
   type CaptureBookmarkResponse,
+  type CaptureOutcome,
 } from "@watchmarks/shared";
 import { incrementMetric } from "../admin/metrics";
 import { extractionSecrets, runExtraction, toMatchCandidate } from "../enrich";
-import type { Extraction, ExtractionInput } from "../extraction";
+import { listedTitles, type Extraction, type ExtractionInput } from "../extraction";
+import { isPost, keepPost } from "../posts/record";
+import { postIdFor, postRef, readTitles } from "../posts/store";
 import { buildBookmark, candidateKey, matchedKey, parseCandidates, unionCollections } from "./bookmarkFields";
 import { captureBookmarkId, findExistingBookmark, identityRef, readIdentityOwner } from "./deduplicate";
 import { enqueueCapture, type CaptureJob } from "./enqueue";
@@ -27,12 +30,29 @@ const forgetMedia = (job: CaptureJob) => ({ "request.image": FieldValue.delete()
 
 export type Extract = (input: ExtractionInput) => Promise<Extraction>;
 
+/** What a capture became, and the post that was kept of it. */
+export type FinishedCapture = CaptureOutcome & { postId?: string };
 
-export async function finishCapture(job: CaptureJob, extract: Extract = runExtraction): Promise<CaptureBookmarkResponse> {
+/** A list that was shared before opens again. Nothing is read twice, and what the person did with it stays. */
+async function knownList(uid: string, captureId: string, key: string | null, collectionIds: string[] = []): Promise<FinishedCapture | null> {
+  if (!key) return null;
+  const postId = postIdFor(key);
+  const ref = postRef(getFirestore(), uid, postId);
+  const post = (await ref.get()).data();
+  // A list that was only partly read is read again.
+  if (!post?.isList || post.extraction?.status !== "completed") return null;
+  const titleCount = readTitles(post).filter((title) => title.status === "pending").length;
+  await ref.update({ updatedAt: Timestamp.now(), ...(titleCount ? { review: "open" } : {}), ...(collectionIds.length ? { collectionIds: FieldValue.arrayUnion(...collectionIds) } : {}) });
+  return { status: "needs_review", captureId, postId, titleCount };
+}
+
+export async function finishCapture(job: CaptureJob, extract: Extract = runExtraction): Promise<FinishedCapture> {
   const db = getFirestore();
   const { uid, captureId } = job;
   const capture = normalizeCaptureRequest(job.request, job.origin?.media?.key);
   const origin = job.origin?.media ? job.origin : null;
+  const known = capture.titleOverride ? null : await knownList(uid, captureId, capture.dedupeUrl, capture.collectionIds);
+  if (known) return known;
   const extraction = await extract({
     url: capture.url,
     text: capture.sharedText,
@@ -53,11 +73,19 @@ export async function finishCapture(job: CaptureJob, extract: Extract = runExtra
     ...(!linkKeys.length ? [`text:${capture.fingerprint}`] : []),
   ];
   const bookmarkId = captureBookmarkId({ url: resolvedKey ?? capture.dedupeUrl, title: capture.fingerprint, titleKey });
+  const post = isPost(capture, extraction) ? {
+    uid, captureId, url: capture.url, fingerprint: capture.fingerprint, resolvedKey: resolvedKey ?? capture.dedupeUrl, sharedText: capture.sharedText, extraction, collectionIds: capture.collectionIds,
+  } : null;
+  // The person chooses what to save from a list, so it gets no item of its own.
+  if (post && !capture.typedTitle && listedTitles(extraction).length) {
+    const { postId, titles } = await keepPost({ ...post, bookmarkId: null });
+    return { status: "needs_review", captureId, postId, titleCount: titles.filter((title) => title.status === "pending").length };
+  }
   const older = await findExistingBookmark(uid, [capture.url, ...linkKeys].filter((url): url is string => url !== null),
     match?.contentType === "episode" ? undefined : match?.tmdbId, match?.mediaType);
   const bookmarks = db.collection(`users/${uid}/bookmarks`);
 
-  return db.runTransaction(async (tx): Promise<CaptureBookmarkResponse> => {
+  const response = await db.runTransaction(async (tx): Promise<CaptureBookmarkResponse> => {
     let newId = bookmarkId;
     let ownerId = await readIdentityOwner(tx, db, uid, keys);
     if (!ownerId) {
@@ -88,6 +116,8 @@ export async function finishCapture(job: CaptureJob, extract: Extract = runExtra
     for (const key of keys) tx.set(identityRef(db, uid, key), { bookmarkId: newId, updatedAt: now });
     return responseFor(bookmark, newId, captureId, capture);
   });
+  if (!post || !("bookmarkId" in response)) return response;
+  return { ...response, postId: (await keepPost({ ...post, bookmarkId: response.bookmarkId })).postId };
 }
 
 function responseFor(
@@ -116,7 +146,7 @@ export const captureBookmark = onCall<unknown, Promise<CaptureBookmarkResponse>>
 );
 
 /** Claims a job, runs it once and records the outcome. Safe to call again for the same job. */
-export async function runCaptureJob(jobRef: DocumentReference, extract?: Extract): Promise<CaptureBookmarkResponse | null> {
+export async function runCaptureJob(jobRef: DocumentReference, extract?: Extract): Promise<CaptureOutcome | null> {
   const db = getFirestore();
   const attemptId = randomUUID();
   const job = await db.runTransaction(async (transaction) => {
@@ -144,16 +174,21 @@ export async function runCaptureJob(jobRef: DocumentReference, extract?: Extract
   if (!job) return null;
   const captureRef = db.doc(`users/${job.uid}/captures/${job.captureId}`);
   try {
-    const response = await finishCapture(job, extract);
+    const { postId, ...outcome } = await finishCapture(job, extract);
+    // The response keeps the shape that installed app versions can read. What is new stands beside it.
+    const isList = outcome.status === "needs_review";
+    const response: CaptureBookmarkResponse = isList ? { status: "processing", captureId: job.captureId } : outcome as CaptureBookmarkResponse;
+    const beside = { ...(postId ? { postId } : {}), ...(isList ? { titleCount: outcome.titleCount } : {}) };
     await db.runTransaction(async (transaction) => {
       const current = await transaction.get(jobRef);
       if (current.get("attemptId") !== attemptId) throw new Error("Capture lease was replaced");
-      transaction.update(captureRef, { status: response.status, response, updatedAt: Timestamp.now() });
+      transaction.update(captureRef, { status: outcome.status, response, ...beside, updatedAt: Timestamp.now() });
       transaction.update(jobRef, { state: "complete", response, ...forgetMedia(job), updatedAt: Timestamp.now() });
     });
-    await incrementMetric(`capture.v2.status.${response.status}`).catch(() => undefined);
-    if (job.origin) await confirmSocialCapture(job, response).catch(() => undefined);
-    return response;
+    await incrementMetric(`capture.v2.status.${outcome.status}`).catch(() => undefined);
+    const result = (isList ? { ...outcome, postId } : outcome) as CaptureOutcome;
+    if (job.origin) await confirmSocialCapture(job, result).catch(() => undefined);
+    return result;
   } catch (error) {
     await db.runTransaction(async (transaction) => {
       const current = await transaction.get(jobRef);

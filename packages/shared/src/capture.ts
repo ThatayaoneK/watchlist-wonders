@@ -235,12 +235,29 @@ export type CaptureBookmarkSurface = z.infer<typeof CaptureBookmarkSurfaceSchema
 export type CaptureBookmarkRequest = z.infer<typeof CaptureBookmarkRequestSchema>;
 export type CaptureBookmarkResponse = z.infer<typeof CaptureBookmarkResponseSchema>;
 
-export type CaptureRecordStatus = CaptureBookmarkResponse["status"] | "failed";
+/**
+ * A post that names several titles: the person chooses which to save. It is kept in the capture record and not in
+ * the response of `captureBookmark`, which stays as it is for app versions that are already installed.
+ */
+export interface PostReviewOutcome { status: "needs_review"; captureId: string; postId: string; titleCount: number }
+export type CaptureOutcome = CaptureBookmarkResponse | PostReviewOutcome;
+
+/** What became of a capture, from its record in the database. Null while that is not known. */
+export function readCaptureOutcome(captureId: string, data: Record<string, unknown> | undefined): Exclude<CaptureOutcome, { status: "processing" }> | { status: "failed" } | null {
+  if (data?.status === "failed") return { status: "failed" };
+  if (data?.status === "needs_review" && typeof data.postId === "string") return { status: "needs_review", captureId, postId: data.postId, titleCount: Number(data.titleCount) || 0 };
+  const parsed = CaptureBookmarkResponseSchema.safeParse(data?.response);
+  return parsed.success && parsed.data.status !== "processing" ? parsed.data : null;
+}
+
+export type CaptureRecordStatus = CaptureOutcome["status"] | "failed";
 export interface CaptureRecord {
   id: string;
   status: CaptureRecordStatus;
   surface: string;
   bookmarkId: string | null;
+  /** The shared post, when it was kept. */
+  postId: string | null;
   title: string | null;
   url: string | null;
   createdAt: Date | null;
@@ -256,7 +273,7 @@ export const CAPTURE_SURFACE_LABELS: Record<string, string> = {
 };
 export const CAPTURE_STATUS_LABELS: Record<CaptureRecordStatus, string> = {
   processing: "Processing", saved: "Saved", needs_selection: "Choose a title", unresolved: "Saved as a link",
-  duplicate: "Already saved", failed: "Failed",
+  duplicate: "Already saved", needs_review: "Choose what to save", failed: "Failed",
 };
 
 export function parseCaptureRecord(id: string, data: Record<string, unknown>): CaptureRecord | null {
@@ -271,6 +288,7 @@ export function parseCaptureRecord(id: string, data: Record<string, unknown>): C
   return {
     id, status, surface: String(data.surface ?? ""),
     bookmarkId: string(response.bookmarkId),
+    postId: string(data.postId),
     title: string(raw.titleOverride) ?? string(raw.sharedTitle) ?? (text && text.replace(/https?:\/\/\S+/g, "").trim().slice(0, 140) || null),
     url: string(raw.url) ?? extractSharedUrl(null, text),
     createdAt: created?.toDate?.() ?? null,

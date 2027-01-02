@@ -17,6 +17,7 @@ import { color, space } from "../../lib/theme";
 
 const LOOK: Record<CaptureRecord["status"], { icon: IconName; style: keyof typeof text }> = {
   processing: { icon: "loader", style: "muted" }, saved: { icon: "check-circle", style: "success" }, duplicate: { icon: "copy", style: "muted" },
+  needs_review: { icon: "list", style: "warning" },
   needs_selection: { icon: "help-circle", style: "warning" }, unresolved: { icon: "link", style: "warning" }, failed: { icon: "alert-circle", style: "error" },
 };
 const TINT: Partial<Record<keyof typeof text, string>> = { success: color.success, warning: color.warning, error: color.danger, muted: color.muted };
@@ -44,18 +45,19 @@ export default function CapturesScreen() {
     const bookmark = items?.find((entry) => entry.bookmark.id === item.bookmarkId)?.bookmark;
     const day = dayLabel(item.createdAt);
     const look = LOOK[item.status];
+    const target = item.status === "needs_review" && item.postId ? `/post/${item.postId}` as const : item.bookmarkId ? `/bookmark/${item.bookmarkId}` as const : null;
     return (
       <View style={{ gap: space.md }}>
         {(index === 0 || dayLabel(records![index - 1].createdAt) !== day) && <Text accessibilityRole="header" style={[text.heading, index > 0 && { marginTop: space.md }]}>{day}</Text>}
         <View style={styles.card}>
-          <Pressable accessibilityRole={item.bookmarkId ? "button" : undefined} disabled={!item.bookmarkId} onPress={() => router.push(`/bookmark/${item.bookmarkId}`)} style={({ pressed }) => [styles.row, pressed && { opacity: 0.7 }]}>
+          <Pressable accessibilityRole={target ? "button" : undefined} disabled={!target} onPress={() => { if (target) router.push(target); }} style={({ pressed }) => [styles.row, pressed && { opacity: 0.7 }]}>
             <Cover url={bookmark?.poster_url} provider={bookmark?.provider ?? detectSourcePlatform(item.url ?? "")} width={52} />
             <View style={{ flex: 1, gap: 3 }}>
               <Text style={text.item} numberOfLines={2}>{shortTitle(item.title ?? item.url ?? "Saved item")}</Text>
               <Text style={text.muted} numberOfLines={1}>{[CAPTURE_SURFACE_LABELS[item.surface], item.createdAt?.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })].filter(Boolean).join(" · ")}</Text>
               <View style={styles.status}><Feather name={look.icon} size={14} color={TINT[look.style]} /><Text style={text[look.style]}>{CAPTURE_STATUS_LABELS[item.status]}</Text></View>
             </View>
-            {item.bookmarkId && <Feather name="chevron-right" size={20} color={color.muted} />}
+            {target && <Feather name="chevron-right" size={20} color={color.muted} />}
           </Pressable>
           {item.status === "failed" && item.request && <Button icon="refresh-cw" label="Try again" onPress={() => void resend(item.request!)} />}
         </View>
