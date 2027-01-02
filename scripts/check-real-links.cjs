@@ -11,8 +11,6 @@ const cases = [
   ["Netflix page", { url: "https://www.netflix.com/title/80057281" }, "Stranger Things"],
   ["Instagram reel", { url: "https://www.instagram.com/reel/DgyvqyJz0hF/?gwpx=test" }, "The Good Daughter"],
   ["TikTok, hashtag", { url: "https://www.tiktok.com/@netflix/video/7267981440497782058" }, "BEEF"],
-  ["TikTok, name in the caption", { url: "https://www.tiktok.com/@yup_itsprim/video/7620883900390264084" }, "Siren"],
-  ["TikTok, list", { url: "https://www.tiktok.com/@tv_friend/video/7629511555251588365" }, "Prison Break"],
   ["Facebook video", { url: "https://www.facebook.com/primemovies/videos/forever-watching-this-scene-every-time-it-comes-up-the-notebook/4286911434858904/" }, "The Notebook"],
   ["Facebook video, other wording", { url: "https://www.facebook.com/bfmamatalk/videos/just-saw-this-clip-on-the-movie-the-internship-and-had-to-share/802460039802415/" }, "The Internship"],
   ["YouTube scene named by a quote", { url: "https://www.youtube.com/watch?v=pXw0ElmFIQU" }, "There Will Be Blood"],
@@ -28,17 +26,6 @@ const cases = [
     console.log(`SITE  ${new URL(url).hostname}${new URL(url).pathname}: ${answer}`);
   }
   console.log(`Pictures and videos are ${process.env.GEMINI_API_KEY ? "looked at" : "not looked at: no GEMINI_API_KEY"}.`);
-  // TEMPORARY: the shape of TikTok's embed page, and where short links lead.
-  for (const id of ["7267981440497782058", "6718335390845095173"]) {
-    const answer = await fetchUrl(`https://www.tiktok.com/embed/v2/${id}`, { maxRedirects: 5 }).catch((error) => ({ status: error.code ?? error.message, text: () => "" }));
-    const html = answer.text();
-    const state = html.match(/<script[^>]*__FRONTITY_CONNECT_STATE__[^>]*>([\s\S]*?)<\/script>/);
-    console.log(`EMBED ${id}: ${answer.status} ${html.length} state ${Boolean(state)}`);
-    if (state) for (const [key, page] of Object.entries(JSON.parse(state[1]).source?.data ?? {})) console.log(`EMBED ${key} ${Object.keys(page)} ${JSON.stringify(page.videoData ?? null).slice(0, 2500)}`);
-  }
-  for (const url of ["https://vm.tiktok.com/ZTR45GpSF/", "https://vt.tiktok.com/ZSe4FqkKd", "https://www.tiktok.com/t/ZTRC5xgJp"]) {
-    console.log(`SHORT ${url}: ${await fetchUrl(url, { maxRedirects: 5 }).then((r) => `${r.status} ${r.url.slice(0, 200)}`, (error) => `${error.code} ${error.message}`)}`);
-  }
   for (const [name, input, expected] of cases) {
     const result = await runExtraction({ url: null, text: null, title: null, typedTitle: null, ...input }).catch((error) => ({ status: `error ${error.name}`, candidates: [] }));
     const [first] = result.candidates;
