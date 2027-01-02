@@ -18,12 +18,8 @@ export function Button({ label, onPress, kind = "secondary", icon, busy, disable
       accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: disabled || busy, busy }} disabled={disabled || busy} onPress={onPress}
       style={({ pressed }) => [styles.button, styles[kind], (pressed || disabled) && styles.dim, style]}
     >
-      {busy ? <ActivityIndicator color={ink} /> : (
-        <>
-          {typeof icon === "string" ? <Feather name={icon as IconName} size={17} color={ink} /> : icon}
-          <Text style={[styles.buttonText, { color: ink }]}>{label}</Text>
-        </>
-      )}
+      {busy ? <ActivityIndicator color={ink} /> : typeof icon === "string" ? <Feather name={icon as IconName} size={17} color={ink} /> : icon}
+      <Text style={[styles.buttonText, { color: ink }]}>{label}</Text>
     </Pressable>
   );
 }
