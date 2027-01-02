@@ -150,6 +150,31 @@ await step("A bookmark added without a connection says it will be saved later, a
   online(true);
   await until("the item", async () => (await list(`users/${uid}/bookmarks`)).some((item) => item.media?.mapValue.fields.title.stringValue === "Offline film"), 90);
 });
+const NAMESPACE = "androidx.work.systemjobscheduler";
+/** What the app asked Android to run later. */
+const jobs = () => shell("dumpsys jobscheduler").split("\n").filter((line) => /^\s*JOB /.test(line) && line.includes(`${APP}/androidx.work`));
+await step("What waits is sent while the app is closed", async () => {
+  online(false);
+  await sleep(3_000);
+  share({ text: at("closed") });
+  await see("It is safe on this phone", 60);
+  shell("input keyevent KEYCODE_HOME");
+  const job = await until("the job", () => jobs()[0]);
+  console.log(`  ${job.trim()}`);
+  await sleep(3_000);
+  // What Android does when it needs the memory. Force-stopping would also cancel the job.
+  shell(`su 0 kill -9 $(pidof ${APP})`);
+  await until("the app to be gone", () => !shell(`pidof ${APP} || true`).trim());
+  assert.equal((await captured(at("closed"))()).length, 0);
+  online(true);
+  await sleep(4_000);
+  // Android would start it by itself, but only after 15 minutes.
+  console.log(shell(`cmd jobscheduler run -f ${job.includes(NAMESPACE) ? `-n ${NAMESPACE} ` : ""}${APP} ${job.match(/\/(\d+)/)[1]}`).trim());
+  assert.equal((await finished(at("closed"))).length, 1);
+  assert.doesNotMatch(shell("dumpsys window | grep mCurrentFocus"), new RegExp(APP.replaceAll(".", "\\.")));
+  await until("the job to be taken back", () => !jobs().length);
+  open();
+});
 await step("Reopening the app does not repeat earlier shares", async () => {
   const before = (await captures()).length;
   shell("input keyevent KEYCODE_HOME");
@@ -299,18 +324,89 @@ await step("A profile picture can be chosen", async () => {
   assert.match(kept.image.stringValue, /^data:image\/jpeg;base64,\/9j\//);
   shell("input keyevent KEYCODE_BACK");
 });
+/** Scrolls down to it first. The lowest part of the screen is under the floating bar. */
+const reach = async (words) => {
+  let before = null;
+  const node = await until(`"${words}" in reach`, () => {
+    const found = nodes().find((item) => item.text.includes(words));
+    // Where a screen has no bar, its last button stays this low.
+    if (found && (found.y < 1_950 || found.y === before)) return found;
+    before = found?.y ?? null;
+    shell("input swipe 500 1500 500 1000 400");
+    return null;
+  });
+  shell(`input tap ${node.x} ${node.y}`);
+  await sleep(600);
+};
+/** From the start, so that one step that fails does not take the next ones with it. */
+const freshSettings = async () => { shell(`am force-stop ${APP}`); open(); await tap("Settings"); await see("Offline saving"); };
+await step("A name can be saved", async () => {
+  await tap("Profile,");
+  await see("Member since");
+  // The words above the field are the same.
+  const field = nodes().filter((node) => node.text.includes("Your name")).at(-1);
+  shell(`input tap ${field.x} ${field.y}`);
+  await sleep(1_000);
+  shell("input text 'Test%sPerson'");
+  shell("input keyevent 66");
+  await see("Your name is saved");
+  const profile = (await list(`users/${uid}/profile`)).find((item) => item.id === "public");
+  assert.equal(profile.display_name.stringValue, "Test Person");
+});
+await step("The password can be changed, with the current one", async () => {
+  await freshSettings();
+  await tap("Profile,");
+  await see("Test Person");
+  await reach("Change password");
+  const enter = async (current) => {
+    for (const [field, value] of [["Current password", current], ["New password", "changed456"], ["New password again", "changed456"]]) { await tap(field); shell(`input text ${value}`); }
+    shell("input keyevent 66");
+  };
+  await enter("wrong99");
+  await see("Your current password is not right");
+  const signIn = async (password) => (await fetch("http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=test", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: EMAIL, password, returnSecureToken: true }),
+  })).ok;
+  assert.ok(await signIn(PASSWORD));
+  shell("input keyevent KEYCODE_BACK");
+  await see("Member since");
+  await reach("Change password");
+  await enter(PASSWORD);
+  await see("Your password is changed");
+  assert.ok(await signIn("changed456") && !await signIn(PASSWORD));
+  shell("input keyevent KEYCODE_BACK");
+});
+await step("A copy of the library can be downloaded", async () => {
+  await freshSettings();
+  await reach("Download a copy");
+  const save = await until("Android's Save button", () => nodes().find((node) => /^\s*save\s*$/i.test(node.text)), 60);
+  shell(`input tap ${save.x} ${save.y}`);
+  await see("Saved, with");
+  const path = shell("find /sdcard/ -name 'watchmarks-*.csv' 2>/dev/null").trim().split("\n")[0];
+  const text = shell(`cat ${quote(path)}`);
+  assert.match(text, /Title,Type,Saved from/);
+  assert.ok(text.includes("My own film,"));
+});
+await step("The usual reminder time and the library order are remembered", async () => {
+  await freshSettings();
+  await reach("Usual reminder time");
+  await tap("OK");
+  await see("8:00");
+  await reach("Sort your library");
+  await tap("Title A to Z");
+  await see("Sort your library, Title A to Z");
+  await freshSettings();
+  await see("Profile, Test Person");
+  await until("both choices", () => { const shown = nodes().map((node) => node.text).join(); return shown.includes("Sort your library, Title A to Z") && /Usual reminder time, 8:00/.test(shown); });
+});
 await step("Deleting the account removes the library and ends on the sign-in screen", async () => {
-  await tap("Settings");
-  await see("Offline saving");
-  // It can be below what fits on a small screen.
-  await until("the button", () => nodes().find((node) => node.text.includes("Delete my account")) ?? (shell("input swipe 300 900 300 400 300"), null));
-  await tap("Delete my account");
-  await tap("Type DELETE to confirm");
+  await freshSettings();
+  await reach("Delete my account");
+  await reach("Type DELETE to confirm");
   shell("input text DELETE");
   // The first Back closes only the keyboard.
   shell("input keyevent KEYCODE_BACK");
-  await until("the last button", () => nodes().find((node) => node.text.includes("Delete everything")) ?? (shell("input swipe 300 900 300 400 300"), null));
-  await tap("Delete everything");
+  await reach("Delete everything");
   await see("Continue with Google", 120);
   assert.equal((await list(`users/${uid}/bookmarks`)).length, 0);
   assert.equal((await list(`users/${uid}/pictures`)).length, 0);

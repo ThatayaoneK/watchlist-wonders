@@ -10,7 +10,14 @@
 ## Without a connection
 
 - A new bookmark waits in the capture inbox (`lib/captureInbox.ts`). The app says "Your bookmark will be saved when you're online", lists it under the library, save history and Settings > Offline saving, and sends it as soon as the phone is connected and the app is open.
+- While the app is closed, `lib/background.ts` sends what waits: saves, shares and unsent changes. Android starts it once there is a connection, 15 minutes after the app asked at the earliest. It is only asked while something waits. A force-stopped app, or one that the phone put into deep sleep, sends when it is opened again.
 - The library itself is kept in files on the phone (`lib/sync.ts`), with its covers in the picture cache. Settings > Offline saving turns this off and deletes the files. Changes that were not sent yet are always kept.
+
+## Settings
+
+- Name and picture belong to the account and are the same on the website. The name is the website's display name, which is public.
+- The usual reminder time, country and library order are kept on the phone only.
+- Download a copy writes the whole library as a CSV file to a place the person chooses, with the same columns as the website (`packages/shared/src/libraryFile.ts`).
 
 The daily digest is not in the app's settings, because its server part needs Google billing.
 

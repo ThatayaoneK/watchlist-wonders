@@ -33,22 +33,30 @@ export function reminderFor<T extends Reminder>(reminders: readonly T[], bookmar
     .sort((left, right) => remindAt(left).getTime() - remindAt(right).getTime())[0] ?? null;
 }
 
-function dayAt(now: Date, days: number, hour: number): Date {
+function dayAt(now: Date, days: number, hour: number, minute = 0): Date {
   const date = new Date(now);
   date.setDate(date.getDate() + days);
-  date.setHours(hour, 0, 0, 0);
+  date.setHours(hour, minute, 0, 0);
   return date;
 }
 
-/** One-tap times. "Tonight" goes away once the evening has started. */
-export function reminderPresets(now: Date): ReminderPreset[] {
+/** A usual time as "20:30", or null when the text is not one. */
+export function usualTime(text: unknown): { hour: number; minute: number } | null {
+  const match = typeof text === "string" ? text.match(/^([01]\d|2[0-3]):([0-5]\d)$/) : null;
+  return match && { hour: Number(match[1]), minute: Number(match[2]) };
+}
+
+/** One-tap times, at the person's usual time when they chose one. The one for today goes away once it is near. */
+export function reminderPresets(now: Date, usual?: string | null): ReminderPreset[] {
   const day = now.getDay();
-  const tonight = dayAt(now, 0, 20);
+  const chosen = usualTime(usual);
+  const at = (days: number, hour: number) => dayAt(now, days, chosen?.hour ?? hour, chosen?.minute);
+  const today = at(0, 20);
   return [
-    ...(tonight.getTime() - now.getTime() > 15 * 60_000 ? [{ label: "Tonight", at: tonight }] : []),
-    { label: "Tomorrow", at: dayAt(now, 1, 20) },
-    { label: day === 6 || day === 0 ? "Next weekend" : "This weekend", at: dayAt(now, ((6 - day + 7) % 7) || 7, 14) },
-    { label: "Next week", at: dayAt(now, ((1 - day + 7) % 7) || 7, 20) },
+    ...(today.getTime() - now.getTime() > 15 * 60_000 ? [{ label: today.getHours() < 17 ? "Today" : "Tonight", at: today }] : []),
+    { label: "Tomorrow", at: at(1, 20) },
+    { label: day === 6 || day === 0 ? "Next weekend" : "This weekend", at: at(((6 - day + 7) % 7) || 7, 14) },
+    { label: "Next week", at: at(((1 - day + 7) % 7) || 7, 20) },
   ];
 }
 

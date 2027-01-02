@@ -54,6 +54,21 @@ describe("Outbox", () => {
     expect(box.pending("bookmarks")).toEqual([]);
   });
 
+  it("says when everything was answered, and how much still waits", async () => {
+    const answers: Array<() => void> = [];
+    const counts: number[] = [];
+    const storage = phone(JSON.stringify(pack([edit("a", "delete")])));
+    const box = new Outbox("key", storage, () => new Promise<void>((resolve) => { answers.push(resolve); }), (count) => counts.push(count));
+    let done = false;
+    const settled = box.settled().then(() => { done = true; });
+    await settle();
+    void box.add(edit("b", "delete"));
+    answers[0](); await settle();
+    expect([done, counts.at(-1)]).toEqual([false, 1]);
+    answers[1](); await settled;
+    expect([counts[0], counts.at(-1), storage.kept.get("key")]).toEqual([1, 0, "[]"]);
+  });
+
   it("starts empty when the kept text can't be read", async () => {
     const box = new Outbox("key", phone("{broken"), async () => {});
     await box.open();

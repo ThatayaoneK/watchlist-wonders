@@ -19,7 +19,7 @@ export function Waiting() {
         <Feather name={online ? "clock" : "wifi-off"} size={20} color={color.gold} />
         <View style={{ flex: 1, gap: 2 }}>
           <Text style={text.item}>{online ? notSavedYet(entries.length) : savedWhenOnline(entries.length)}</Text>
-          <Text style={text.muted}>{online ? entries[0].message : "Kept on this phone until then. Just open Watchmarks when you have a connection."}</Text>
+          <Text style={text.muted}>{online ? entries[0].message : "Kept on this phone until then. You can close Watchmarks."}</Text>
         </View>
       </View>
       {entries.slice(0, SHOWN).map((entry) => (

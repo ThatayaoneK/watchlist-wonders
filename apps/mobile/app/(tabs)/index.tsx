@@ -17,6 +17,7 @@ import { useSelection } from "../../components/Selection";
 import { Waiting } from "../../components/Waiting";
 import { Button, Chip, Field, Glow, IconButton, Message, text } from "../../components/ui";
 import { coverUrl, shortTitle } from "../../lib/cover";
+import { useLibrarySort } from "../../lib/choices";
 import { errorText, retryExtraction } from "../../lib/functions";
 import { PROVIDER_LABELS, STATUS_LABELS, TYPE_LABELS } from "../../lib/labels";
 import { updateBookmark, type StoredBookmark } from "../../lib/library";
@@ -37,7 +38,7 @@ export default function LibraryScreen() {
   const [lookedUp, setLookedUp] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
   const [filters, setFilters] = useState<LibraryFilters>({});
-  const [sort, setSort] = useState<LibrarySort>("newest");
+  const [sort, setSort] = useLibrarySort();
   // Opening a collection shows all of it, not what an earlier search left.
   useEffect(() => { if (params.collection) { setSearch(""); setFilters({}); } }, [params.collection]);
   // The notifications screen asks for what still needs a title. Once, so that the filter can be taken off again.
