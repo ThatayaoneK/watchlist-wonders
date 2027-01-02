@@ -61,7 +61,7 @@ export default function AddScreen() {
         <Text style={text.item}>Save without opening Watchmarks</Text>
         <Text style={text.muted}>In any of these apps, tap Share and choose Watchmarks.</Text>
         <View style={styles.wrap}>{(["instagram", "tiktok", "youtube", "facebook", "reddit", "x"] as const).map((provider) => <ProviderBadge key={provider} provider={provider} size={38} />)}</View>
-        <Text style={text.muted}>No title found, or TikTok? Take a screenshot while the movie is on screen and share that to Watchmarks.</Text>
+        <Text style={text.muted}>No title found? Take a screenshot while the movie is on screen and share that to Watchmarks.</Text>
       </Card>
     </ScrollView>
   );

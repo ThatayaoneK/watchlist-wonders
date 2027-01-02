@@ -91,6 +91,27 @@ describe("social posts", () => {
     expect(result).toMatchObject({ status: "matched", candidates: expect.objectContaining({ 0: expect.objectContaining({ tmdbId: 666277 }) }) });
   });
 
+  describe("TikTok's embed page", () => {
+    const url = "https://www.tiktok.com/@film.fan/video/7300000000000000001";
+    const page = (item: object) => `<html><body><script id="__FRONTITY_CONNECT_STATE__" type="application/json">${JSON.stringify({ source: { data: { "/embed/v2/7300000000000000001": { videoData: { itemInfos: { id: "7300000000000000001", ...item }, authorInfos: { uniqueId: "film.fan" } } } } } })}</script></body></html>`;
+    const player = { version: "1.0", type: "video", html: "<iframe></iframe>" };
+
+    it("gives the caption, creator and cover that oEmbed leaves out", async () => {
+      const result = await run({ url }, { "https://www.tiktok.com/oembed": player, "https://www.tiktok.com/embed/v2/7300000000000000001": page({ text: "you NEED to watch\nPast Lives (2023) 😭 #movietok", covers: ["https://p16.example.com/a.jpg"] }) });
+      expect(result).toMatchObject({ status: "matched", source: { author: "film.fan", caption: "you NEED to watch\nPast Lives (2023) 😭 #movietok", thumbnailUrl: "https://p16.example.com/a.jpg" }, candidates: { 0: { tmdbId: 666277 } } });
+    });
+
+    it.each([
+      ["another video", page({ id: "1", text: "Past Lives (2023)" })],
+      ["a changed page", "<html><body>Past Lives (2023)</body></html>"],
+      ["broken data", `<script id="__FRONTITY_CONNECT_STATE__">{"source":</script>`],
+      ["a video without words", page({ text: "", covers: [] })],
+    ])("keeps the link without a title for %s", async (_name, html) => {
+      const result = await run({ url }, { "https://www.tiktok.com/oembed": player, "https://www.tiktok.com/embed/": html });
+      expect(result).toMatchObject({ status: "unresolved", source: { title: null, thumbnailUrl: null, platform: "tiktok" } });
+    });
+  });
+
   it("never auto-matches a hashtag", async () => {
     const result = await run({ url: "https://www.tiktok.com/@a/video/1" }, { "https://www.tiktok.com/oembed": { title: "best ending ever #Interstellar #fyp #movie", author_name: "a" } });
     expect(result).toMatchObject({ status: "needs_selection", candidates: expect.objectContaining({ 0: expect.objectContaining({ tmdbId: 157336 }) }) });
