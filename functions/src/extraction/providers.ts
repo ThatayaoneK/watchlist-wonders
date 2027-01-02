@@ -69,24 +69,67 @@ async function youtube(url: string, context: ProviderContext): Promise<ProviderR
   };
 }
 
+interface TikTokVideo { caption: string | null; author: string | null; cover: string | null }
+
+const object = (value: unknown): Record<string, unknown> => (value && typeof value === "object" ? value as Record<string, unknown> : {});
+
+/** Reads the data TikTok puts in the page it offers for embedding a public video. Anything unexpected counts as missing. */
+export function parseTikTokEmbed(html: string, videoId: string): TikTokVideo | null {
+  const json = html.match(/<script[^>]*\bid="__FRONTITY_CONNECT_STATE__"[^>]*>([\s\S]*?)<\/script>/i)?.[1];
+  if (!json) return null;
+  let pages: Record<string, unknown>;
+  try { pages = object(object(object(JSON.parse(json)).source).data); } catch { return null; }
+  for (const page of Object.values(pages)) {
+    const video = object(object(page).videoData);
+    const item = object(video.itemInfos);
+    if (String(item.id) !== videoId) continue;
+    const covers = [item.covers, item.coversOrigin].flatMap((value) => (Array.isArray(value) ? value : []));
+    return {
+      caption: rawText(item.text),
+      author: cleanText(object(video.authorInfos).uniqueId, 200),
+      cover: covers.map((value) => absoluteHttpUrl(typeof value === "string" ? value : null, "https://www.tiktok.com/")).find(Boolean) ?? null,
+    };
+  }
+  return null;
+}
+
+/**
+ * TikTok's oEmbed answer has only a player since late 2026, so the caption and cover come from the public embed page.
+ * The owner of this project allowed that one page on 2027-01-02; nothing else of TikTok is read. It turns some requests away at random.
+ */
+async function tiktokEmbed(fetcher: Fetcher, videoId: string | null): Promise<TikTokVideo | null> {
+  for (let attempt = 0; videoId && attempt < 3; attempt += 1) {
+    if (attempt) await new Promise((resolve) => setTimeout(resolve, 400 * attempt));
+    try {
+      const response = await fetcher(`https://www.tiktok.com/embed/v2/${videoId}`, { timeoutMs: 5000 });
+      if (response.status === 200) return parseTikTokEmbed(response.text(), videoId);
+      if (response.status !== 429 && response.status < 500) return null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 /** TikTok, X and Reddit publish official oEmbed endpoints; the page's own metadata fills gaps. */
 async function socialPost(url: string, context: ProviderContext): Promise<ProviderResult> {
   const platform = detectSourcePlatform(url);
   const source = sourceFor(url, "social_post");
   const endpoint = { tiktok: "https://www.tiktok.com/oembed?url=", x: "https://publish.twitter.com/oembed?omit_script=true&url=", reddit: "https://www.reddit.com/oembed?url=" }[platform as string];
-  const [embed, loaded] = await Promise.all([
+  const [embed, loaded, tiktok] = await Promise.all([
     endpoint ? fetchJson<OEmbed>(context.fetcher, `${endpoint}${encodeURIComponent(url)}`, 6000) : Promise.resolve(null),
-    loadPage(context.fetcher, url),
+    platform === "tiktok" ? null : loadPage(context.fetcher, url),
+    platform === "tiktok" ? tiktokEmbed(context.fetcher, source.externalId) : null,
   ]);
   const page = loaded?.page ?? null;
   const quote = platform === "x" ? embed?.html?.match(/<p[^>]*>([\s\S]*?)<\/p>/i)?.[1] : null;
   const pageCaption = page?.rawTitle?.trim().match(/^.{1,120}?\son\s(?:Instagram|Facebook|TikTok|X|Threads)\s*:\s*["“]?([\s\S]+?)["”]?$/i)?.[1] ?? null;
-  const caption = quote ? decodeEntities(stripTags(quote)).trim() : rawText(embed?.title) ?? pageCaption ?? page?.rawDescription ?? page?.description ?? page?.title ?? null;
+  const caption = quote ? decodeEntities(stripTags(quote)).trim() : rawText(embed?.title) ?? tiktok?.caption ?? pageCaption ?? page?.rawDescription ?? page?.description ?? page?.title ?? null;
   source.caption = caption;
-  source.author = cleanText(embed?.author_name, 200) ?? page?.author ?? cleanText(page?.title?.match(/^(.{1,120}?)\son\s(?:Instagram|Facebook|TikTok|X)\b/i)?.[1], 200);
+  source.author = cleanText(embed?.author_name, 200) ?? tiktok?.author ?? page?.author ?? cleanText(page?.title?.match(/^(.{1,120}?)\son\s(?:Instagram|Facebook|TikTok|X)\b/i)?.[1], 200);
   source.description = cleanText(caption) ?? page?.description ?? null;
   source.title = source.description ? shorten(source.description.replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim() || source.description) : null;
-  source.thumbnailUrl = absoluteHttpUrl(embed?.thumbnail_url, url) ?? page?.image ?? null;
+  source.thumbnailUrl = absoluteHttpUrl(embed?.thumbnail_url, url) ?? tiktok?.cover ?? page?.image ?? null;
   source.publishedAt = page?.publishedAt ?? null;
   source.durationSeconds = page?.durationSeconds ?? null;
   const signals = platform === "reddit" ? signalsFromTitle(source.title, { loose: false }) : [];
