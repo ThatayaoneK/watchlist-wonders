@@ -199,9 +199,33 @@ await step("Adding from Collections ends in the library", async () => {
   await tap("Add");
   await tap("Paste a link or type a title");
   shell("input text 'My%sown%sfilm'");
+  const before = (await list(`users/${uid}/bookmarks`)).length;
   shell("input keyevent 66");
+  await see("No title found", 60);
+  assert.equal((await list(`users/${uid}/bookmarks`)).length, before, "It was saved before the person chose");
+  await tap("as I typed it");
   await see("Search your library");
   await until("the new item", async () => (await list(`users/${uid}/bookmarks`)).some((item) => item.media?.mapValue.fields.title.stringValue === "My own film"));
+});
+await step("A typed title is saved only after the right one is picked", async () => {
+  const library = () => list(`users/${uid}/bookmarks`);
+  const before = (await library()).length;
+  await tap("Add");
+  await tap("Paste a link or type a title");
+  shell("input text 'Dark%sHeat'");
+  shell("input keyevent 66");
+  await see("Tap the right one", 60);
+  await see("Movie · 1995");
+  assert.equal((await library()).length, before, "It was saved before the person chose");
+  await tap("Series · 2017");
+  await see("Pick another title");
+  shell("input swipe 500 1500 500 700 400");
+  await sleep(800);
+  await tap("Save");
+  await until("only the picked title", async () => {
+    const items = await library();
+    return items.length === before + 1 && items.some((item) => item.resolution?.mapValue.fields.externalId?.stringValue === "70523");
+  }, 60);
 });
 await step("Find missing details fills in an old link", async () => {
   await tap("Find missing details");
@@ -222,6 +246,8 @@ await step("A reminder chosen while adding is set for the new item", async () =>
   await see("Your phone will remind you");
   await tap("Paste a link or type a title").catch(() => tap("Reminder film"));
   shell("input keyevent 66");
+  await see("No title found", 60);
+  await tap("as I typed it");
   const allow = await until("Android's question about notifications", () => nodes().find((node) => node.text.trim().toLowerCase() === "allow"));
   shell(`input tap ${allow.x} ${allow.y}`);
   const [reminder] = await until("the reminder", async () => (await schedules()).length && schedules());

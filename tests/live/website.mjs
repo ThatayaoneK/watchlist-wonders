@@ -24,7 +24,7 @@ await temporaryPerson(async ({ email, password, library, picture, exists }) => {
 
     for (const [url, expected] of [["https://www.youtube.com/watch?v=HhesaQXLuRY", "Breaking Bad"], ["https://www.instagram.com/reel/DgyvqyJz0hF/?gwpx=test", "The Good Daughter"]]) {
       await page.goto(`${SITE}/new`);
-      await page.getByPlaceholder(/youtube.com/).fill(url);
+      await page.getByLabel("Link or title").fill(url);
       await page.getByText(expected).first().waitFor({ timeout: 30_000 }).catch(() => undefined);
       const title = await page.getByLabel("Title *").inputValue({ timeout: 5_000 }).catch(() => "not shown");
       report(title === expected, `${url} fills in the title: ${title}`);
@@ -81,6 +81,17 @@ await temporaryPerson(async ({ email, password, library, picture, exists }) => {
     await page.getByText(/^(Title found|The Menu)$/).first().waitFor({ timeout: 60_000 });
     const named = (await library()).find((item) => item.id === tiktok.id);
     report(named.media.title === "The Menu" || named.resolution.candidates?.some((item) => item.title === "The Menu"), `A screenshot added to a TikTok: ${named.resolution.status}, ${named.media.title}`);
+
+    await page.goto(`${SITE}/new`);
+    await page.getByLabel("Link or title").fill("Dune");
+    const before = (await library()).length;
+    await page.getByRole("button", { name: "Search", exact: true }).last().click();
+    await page.getByText("Pick the right title").waitFor({ timeout: 30_000 });
+    report((await library()).length === before, "A typed title is not saved before one is picked");
+    await page.getByRole("button", { name: /Dune.*1984/s }).first().click();
+    await page.getByRole("button", { name: /^Save to/ }).click({ timeout: 10_000 });
+    await page.waitForURL("**/b/**", { timeout: 60_000 });
+    report((await library()).some((item) => item.media?.title === "Dune" && item.media.releaseYear === 1984), "The picked title is the one that is saved");
 
     await page.goto(`${SITE}/share-target?text=${encodeURIComponent("Three to watch:\n1. Prision Break\n2. Severance\n3. Interstellar")}`);
     await page.waitForURL("**/post/**", { timeout: 60_000 });

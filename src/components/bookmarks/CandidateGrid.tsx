@@ -8,6 +8,7 @@ type Props = {
   candidates: EnrichmentMatchCandidate[];
   selectedKey: string | null;
   onSelect: (candidate: EnrichmentMatchCandidate) => void;
+  limit?: number;
 };
 
 function typeLabel(candidate: EnrichmentMatchCandidate): string {
@@ -19,10 +20,10 @@ function typeLabel(candidate: EnrichmentMatchCandidate): string {
   }
 }
 
-export function CandidateGrid({ candidates, selectedKey, onSelect }: Props) {
+export function CandidateGrid({ candidates, selectedKey, onSelect, limit = 5 }: Props) {
   return (
     <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-      {candidates.slice(0, 5).map((candidate, index) => {
+      {candidates.slice(0, limit).map((candidate, index) => {
         const isActive = selectedKey === `${candidate.tmdbId}-${candidate.mediaType}`;
         return (
           <button

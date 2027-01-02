@@ -11,9 +11,11 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { SearchProgress } from "@/components/ui/search-progress";
 import { useToast } from "@/hooks/use-toast";
 import { detectProvider, cn } from "@/lib/utils";
 import { enrichUrl, searchTitles } from "@/services/functions";
+import { titlePage, typedLink } from "@watchmarks/shared/capture";
 import { captureAndWait } from "@/services/captureShare";
 import { bookmarkService } from "@/services/bookmarks";
 import { attachmentService } from "@/services/attachments";
@@ -134,12 +136,19 @@ const NewBookmark = () => {
   const [step, setStep] = useState<Step>("paste");
 
   // URL enrichment state — pre-fill with demo URL if ?demo=1
-  const [url, setUrl] = useState(searchParams.get("demo") === "1" ? DEMO_URL : searchParams.get("url") ?? "");
+  const [url, setUrl] = useState(searchParams.get("demo") === "1" ? DEMO_URL : searchParams.get("url") ?? searchParams.get("title") ?? "");
   const [isEnriching, setIsEnriching] = useState(false);
   const [enrichError, setEnrichError] = useState<string | null>(null);
 
   // Detected provider
-  const detectedProvider = url.trim() ? detectProvider(url.trim()) : null;
+  const link = typedLink(url);
+  const typedTitle = link ? "" : url.trim();
+  const detectedProvider = link ? detectProvider(link) : null;
+  // What was found for a typed title. Null until the search has ended.
+  const [foundTitles, setFoundTitles] = useState<EnrichmentMatchCandidate[] | null>(null);
+  const [titleSearch, setTitleSearch] = useState<"idle" | "searching" | "failed">("idle");
+  // Goes up when the words change, so that a slow answer about the old ones is not shown.
+  const titleTurn = useRef(0);
 
   // Form state
   const [title, setTitle] = useState("");
@@ -193,9 +202,11 @@ const NewBookmark = () => {
       const picked = matchCandidates.find((item) => `${item.tmdbId}-${item.mediaType}` === selectedCandidateKey);
       const capture = await captureAndWait({
         requestId: manualRequestIdRef.current,
-        url: link,
-        ...(link ? {} : { sharedText: bookmarkData.release_year ? `${bookmarkData.title} (${bookmarkData.release_year})` : bookmarkData.title }),
+        // A picked title is saved by its own page, because its name alone can also mean another one.
+        url: link ?? (picked ? titlePage(picked) : undefined),
+        ...(link || picked ? {} : { sharedText: bookmarkData.release_year ? `${bookmarkData.title} (${bookmarkData.release_year})` : bookmarkData.title }),
         // A title that was picked here is the one to save, also when the link names more.
+        ...(!link && !picked ? { asTyped: true as const } : {}),
         ...(picked ? pickedByPersonRef.current && { titleOverride: picked.title } : titleWasTyped && { titleOverride: bookmarkData.title }),
         sharedTitle: bookmarkData.title,
         ...(collectionIds.length ? { collectionIds } : {}),
@@ -257,7 +268,7 @@ const NewBookmark = () => {
   useEffect(() => {
     const trimmed = url.trim();
     if (!trimmed || step !== "paste" || isEnriching) return;
-    try { new URL(trimmed); } catch { return; }
+    try { if (!/^https?:$/.test(new URL(trimmed).protocol)) return; } catch { return; }
     if (trimmed === autoFetchedUrlRef.current) return;
     const timer = setTimeout(() => {
       if (autoFetchedUrlRef.current === trimmed) return; // Re-check before calling
@@ -335,8 +346,9 @@ const NewBookmark = () => {
   };
 
   const handleFetch = async () => {
-    const trimmed = url.trim();
+    const trimmed = link;
     if (!trimmed) return;
+    setUrl(trimmed);
 
     autoFetchedUrlRef.current = trimmed;
     setEnrichError(null);
@@ -465,6 +477,36 @@ const NewBookmark = () => {
     }
   };
 
+  const searchTypedTitle = async () => {
+    if (!typedTitle || titleSearch === "searching") return;
+    const mine = ++titleTurn.current;
+    setTitleSearch("searching"); setFoundTitles(null);
+    try {
+      const found = await searchTitles(typedTitle);
+      if (mine !== titleTurn.current) return;
+      setFoundTitles(found); setTitleSearch("idle");
+    } catch {
+      if (mine === titleTurn.current) setTitleSearch("failed");
+    }
+  };
+  const submitInput = () => void (link ? handleFetch() : searchTypedTitle());
+  /** Goes on to the details with the picked title, or with the title as it was typed. Nothing is saved yet. */
+  const continueWithTitle = (candidate: EnrichmentMatchCandidate | null) => {
+    setProvider("generic"); setShowManualSearch(false);
+    setPosterUrl(""); setReleaseYear(null); setRuntimeMinutes(null); setDescription(""); setCanonicalUrl(null);
+    setMetadata({}); setSelectedMoods([]); setType("movie");
+    setMatchCandidates(candidate ? foundTitles ?? [] : []);
+    setMatchConfidence("unknown"); setSelectedCandidateKey(null);
+    if (candidate) applyMatchCandidate(candidate);
+    else setTitle(typedTitle);
+    setStep("confirm");
+  };
+  // Coming from the search page with a title that is not in the library.
+  useEffect(() => {
+    if (searchParams.get("title") && typedTitle) void searchTypedTitle();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const handleConfirmMetadata = (data: {
     url: string; provider?: string; title: string;
     posterUrl?: string; runtimeMinutes: number | null; type: Bookmark["type"];
@@ -491,7 +533,7 @@ const NewBookmark = () => {
   };
 
   const openManualEntry = (searchTitle: string) => {
-    setConfirmInitial({ url: url || "", title: searchTitle });
+    setConfirmInitial({ url: link ?? "", title: searchTitle });
     setConfirmOpen(true);
     setShowManualSearch(false);
   };
@@ -532,7 +574,7 @@ const NewBookmark = () => {
       title: title.trim(),
       type,
       provider,
-      source_url: url || null,
+      source_url: link,
       canonical_url: canonicalUrl,
       runtime_minutes: runtimeMinutes,
       release_year: releaseYear,
@@ -557,7 +599,7 @@ const NewBookmark = () => {
             </Button>
             <div className="flex-1">
               <h1 className="text-xl font-semibold">Add to Watchlist</h1>
-              <p className="text-xs text-muted-foreground">Step 1 of 2 — Paste a link</p>
+              <p className="text-xs text-muted-foreground">Step 1 of 2 — Paste a link or type a title</p>
             </div>
           </div>
         </div>
@@ -569,9 +611,9 @@ const NewBookmark = () => {
             <div className="w-14 h-14 bg-primary/10 rounded-2xl flex items-center justify-center mx-auto mb-4">
               <LinkIcon className="w-7 h-7 text-primary" />
             </div>
-            <h2 className="text-2xl font-bold text-foreground mb-2">Paste a link</h2>
+            <h2 className="text-2xl font-bold text-foreground mb-2">Paste a link or type a title</h2>
             <p className="text-muted-foreground">
-              Paste any link from YouTube, Instagram, Facebook, X, Netflix, or IMDB — we'll fetch the details automatically.
+              Paste a link from YouTube, Instagram, Facebook, X, Netflix or IMDb and we'll fetch the details. Or type a title and pick the right one before it's saved.
             </p>
           </div>
 
@@ -604,11 +646,12 @@ const NewBookmark = () => {
             <div className="relative">
               <LinkIcon className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
               <Input
-                type="url"
-                placeholder="https://youtube.com/watch?v=..."
+                type="text"
+                aria-label="Link or title"
+                placeholder="https://youtube.com/watch?v=... or Dune (2021)"
                 value={url}
-                onChange={(e) => { setUrl(e.target.value); setEnrichError(null); }}
-                onKeyDown={(e) => { if (e.key === "Enter" && url.trim()) handleFetch(); }}
+                onChange={(e) => { titleTurn.current += 1; setUrl(e.target.value); setEnrichError(null); setFoundTitles(null); setTitleSearch("idle"); }}
+                onKeyDown={(e) => { if (e.key === "Enter" && url.trim()) submitInput(); }}
                 className="pl-10 pr-4 h-12 text-base"
                 autoFocus
               />
@@ -642,32 +685,39 @@ const NewBookmark = () => {
 
             <Button
               className="w-full h-12 text-base"
-              onClick={handleFetch}
-              disabled={!url.trim() || isEnriching}
+              onClick={submitInput}
+              disabled={!url.trim() || isEnriching || titleSearch === "searching"}
             >
               {isEnriching ? (
                 <><Loader2 className="w-5 h-5 mr-2 animate-spin" />Fetching details…</>
+              ) : titleSearch === "searching" ? (
+                <><Loader2 className="w-5 h-5 mr-2 animate-spin" />Searching</>
+              ) : typedTitle ? (
+                <><Search className="w-5 h-5 mr-2" />Search</>
               ) : (
                 <><Sparkles className="w-5 h-5 mr-2" />Fetch & Continue<ChevronRight className="w-5 h-5 ml-2" /></>
               )}
             </Button>
           </div>
 
-          {/* Manual add option */}
-          <div className="mt-8 text-center">
-            <p className="text-sm text-muted-foreground mb-2">Don't have a link?</p>
-            <Button
-              variant="outline"
-              onClick={() => {
-                setMatchCandidates([]);
-                setMatchConfidence("unknown");
-                setSelectedCandidateKey(null);
-                setStep("confirm");
-              }}
-            >
-              Add manually without a link
-            </Button>
-          </div>
+          {/* What was found for a typed title. Nothing is saved until one is picked. */}
+          {titleSearch === "searching" && <div className="mt-4"><SearchProgress /></div>}
+          {typedTitle && (foundTitles || titleSearch === "failed") && (
+            <div className="mt-8 space-y-4">
+              <div role="status">
+                <p className="font-semibold">{titleSearch === "failed" ? "The search didn't work" : foundTitles?.length ? "Pick the right title" : "No title found"}</p>
+                {!foundTitles?.length && (
+                  <p className="text-sm text-muted-foreground">
+                    {titleSearch === "failed" ? "Please search again in a moment." : "Check the spelling, or add a year such as Dune (2021)."}
+                  </p>
+                )}
+              </div>
+              {foundTitles && foundTitles.length > 0 && <CandidateGrid candidates={foundTitles} selectedKey={null} onSelect={continueWithTitle} limit={12} />}
+              <Button variant="outline" className="w-full" onClick={() => continueWithTitle(null)}>
+                {foundTitles?.length ? "None of these, add it myself" : "Add it myself"}
+              </Button>
+            </div>
+          )}
         </div>
 
         <ConfirmMetadataDialog

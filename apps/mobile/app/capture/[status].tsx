@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
-import Feather from "@expo/vector-icons/Feather";
+import { FlatList, StyleSheet, Text, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { CaptureMatchCandidateSchema, type CaptureImage, type CaptureMatchCandidate } from "@watchmarks/shared/capture";
+import { CandidateRow, candidateKey } from "../../components/CandidateRow";
 import { Cover } from "../../components/Cover";
 import { useLibrary } from "../../components/LibraryProvider";
 import { SearchStatus, type SearchOutcome } from "../../components/SearchStatus";
@@ -11,13 +11,11 @@ import { shortTitle } from "../../lib/cover";
 import { errorText, keepAsLink, retryExtraction, searchTitles, selectTitle } from "../../lib/functions";
 import { useOnline } from "../../lib/online";
 import { chooseScreenshot } from "../../lib/screenshot";
-import { color, space } from "../../lib/theme";
+import { space } from "../../lib/theme";
 
 function parseCandidates(value: unknown): CaptureMatchCandidate[] {
   return Array.isArray(value) ? value.flatMap((item) => { const parsed = CaptureMatchCandidateSchema.safeParse(item); return parsed.success ? [parsed.data] : []; }) : [];
 }
-
-const keyOf = (item: CaptureMatchCandidate) => `${item.mediaType}-${item.tmdbId}-${item.seasonNumber ?? ""}-${item.episodeNumber ?? ""}`;
 
 /** Choose, search for, retry or remove the title an item is matched to. */
 export default function ChooseTitleScreen() {
@@ -92,7 +90,7 @@ export default function ChooseTitleScreen() {
   return (
     <FlatList
       data={candidates}
-      keyExtractor={keyOf}
+      keyExtractor={candidateKey}
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={styles.content}
       ListHeaderComponent={
@@ -114,15 +112,8 @@ export default function ChooseTitleScreen() {
         </View>
       }
       renderItem={({ item }) => (
-        <Pressable accessibilityRole="button" disabled={busy !== null} style={({ pressed }) => [styles.candidate, (pressed || busy !== null) && { opacity: 0.6 }]}
-          onPress={() => void attempt(keyOf(item), async () => open((await selectTitle(bookmark.id, item)).bookmarkId))}>
-          <Cover url={item.posterUrl} provider="imdb" width={64} />
-          <View style={{ flex: 1, gap: 4 }}>
-            <Text style={text.item} numberOfLines={2}>{item.title}</Text>
-            <Text style={text.muted}>{[item.mediaType === "tv" ? "Series" : "Movie", item.releaseYear, item.seasonNumber !== undefined && item.episodeNumber !== undefined && `S${item.seasonNumber} E${item.episodeNumber}`].filter(Boolean).join(" · ")}</Text>
-          </View>
-          {busy === keyOf(item) ? <ActivityIndicator color={color.primary} /> : <Feather name="chevron-right" size={20} color={color.muted} />}
-        </Pressable>
+        <CandidateRow item={item} disabled={busy !== null} busy={busy === candidateKey(item)}
+          onPress={() => void attempt(candidateKey(item), async () => open((await selectTitle(bookmark.id, item)).bookmarkId))} />
       )}
       ListFooterComponent={
         <View style={styles.block}>
@@ -137,5 +128,4 @@ const styles = StyleSheet.create({
   content: { padding: space.lg, gap: space.sm },
   block: { gap: space.md, paddingVertical: space.sm },
   saved: { flexDirection: "row", alignItems: "center", padding: space.md },
-  candidate: { flexDirection: "row", gap: space.md, padding: space.md, borderRadius: 12, backgroundColor: color.card, borderWidth: 1, borderColor: color.hairline, alignItems: "center" },
 });

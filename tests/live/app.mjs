@@ -1,6 +1,6 @@
 // Uses the app on an Android emulator with the live project: sign in, share a link, fill in an old bookmark.
 import { writeFileSync } from "node:fs";
-import { adb, APP, nodes, OUT, quote, results, see, share, sharePicture, shell, step, tap, until } from "../stack/phone.mjs";
+import { adb, APP, nodes, OUT, quote, results, see, share, sharePicture, shell, sleep, step, tap, until } from "../stack/phone.mjs";
 import { temporaryPerson, withDetails } from "./person.mjs";
 
 await temporaryPerson(async ({ email, password, library }) => {
@@ -44,6 +44,12 @@ await temporaryPerson(async ({ email, password, library }) => {
     await tap("Paste a link or type a title");
     shell("input text 'The%sDark%sKnight'");
     shell("input keyevent 66");
+    await see("Tap the right one", 60);
+    await tap("Movie · 2008");
+    await see("Pick another title");
+    shell("input swipe 500 1500 500 700 400");
+    await sleep(800);
+    await tap("Save");
     await until("The Dark Knight in the library", async () => withDetails(await library(), "The Dark Knight"), 60);
   });
 });

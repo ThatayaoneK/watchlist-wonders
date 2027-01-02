@@ -56,6 +56,21 @@ describe("capture engine against Firestore", () => {
     expect(await bookmarks()).toHaveLength(1);
   });
 
+  it("keeps a title as typed when the person found none right, also next to a saved title with that name", async () => {
+    const typed = (extra: Partial<CaptureBookmarkRequest> = {}): CaptureBookmarkRequest => ({
+      requestId: randomUUID(), surface: "manual", clientCapturedAt: "2026-12-29T08:00:00.000Z", sharedText: "Dune", titleOverride: "Dune", ...extra,
+    });
+    await finishCapture(job(typed()), returns("matched", [title(1)]));
+    const never: Extract = async () => { throw new Error("It was looked up"); };
+    const saved = await finishCapture(job(typed({ asTyped: true })), never);
+    expect(saved).toMatchObject({ status: "saved" });
+    expect(await bookmarks()).toHaveLength(2);
+    const item = (await bookmarks()).find((entry) => entry.id === (saved as { bookmarkId: string }).bookmarkId)!.data();
+    expect(item).toMatchObject({ media: { title: "Dune" }, resolution: { status: "unresolved", selectedBy: "manual" } });
+    expect(await finishCapture(job(typed({ asTyped: true })), never)).toMatchObject({ status: "duplicate" });
+    expect(await bookmarks()).toHaveLength(2);
+  });
+
   it("treats equivalent links as one even when nothing could be identified", async () => {
     const first = await finishCapture(job(share("https://www.instagram.com/reel/AbC123/?igsh=1")), returns("unresolved"));
     const second = await finishCapture(job(share("https://instagram.com/p/AbC123")), returns("unresolved"));

@@ -35,7 +35,8 @@ async function until(what, check, seconds = 40) {
 function screen() {
   shell("uiautomator dump /sdcard/ui.xml >/dev/null 2>&1");
   return [...shell("cat /sdcard/ui.xml").matchAll(/<node [^>]*>/g)].map(([node]) => {
-    const value = (name) => node.match(new RegExp(` ${name}="([^"]*)"`))?.[1].replace(/&#10;/g, " ").replace(/&quot;/g, "\"").replace(/&apos;/g, "'").replace(/&amp;/g, "&") ?? "";
+    // Android puts a text that has double quotes in it between single ones.
+    const value = (name) => node.match(new RegExp(` ${name}=(["'])(.*?)\\1`))?.[2].replace(/&#10;/g, " ").replace(/&quot;/g, "\"").replace(/&apos;/g, "'").replace(/&amp;/g, "&") ?? "";
     const [x1, y1, x2, y2] = (value("bounds").match(/\d+/g) ?? [0, 0, 0, 0]).map(Number);
     return { text: `${value("text")} ${value("content-desc")} ${value("hint")}`, x: Math.round((x1 + x2) / 2), y: Math.round((y1 + y2) / 2) };
   });
