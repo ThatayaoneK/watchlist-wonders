@@ -81,11 +81,11 @@ export default function SettingsScreen() {
             onPress={() => void (access === "ask" ? askAccess() : Linking.openSettings()).catch(() => undefined)} />
           <Row icon="clock" title="Usual reminder time" detail={usual ? clock(usual) : "Not chosen. Reminders are offered for the evening."} onPress={() => void chooseTime()} />
           <Row icon="map-pin" title="Your country" detail={`${countryName(country)}, for where to watch`} onPress={() => setChoosing("country")} />
-          <Row icon="list" title="Library order" detail={LIBRARY_SORTS.find((item) => item.value === sort)?.label ?? ""} onPress={() => setChoosing("sort")} />
+          <Row icon="list" title="Sort your library" detail={LIBRARY_SORTS.find((item) => item.value === sort)?.label ?? ""} onPress={() => setChoosing("sort")} />
           <Row icon="download" title="Download a copy" detail={copy ?? "Your bookmarks as a file for Excel or Google Sheets"} onPress={() => void download()} />
         </View>
         {choosing === "country" && <CountryList chosen={country} onChoose={setCountry} onClose={() => setChoosing(null)} />}
-        {choosing === "sort" && <ChoiceList title="Library order" options={LIBRARY_SORTS} chosen={sort} onChoose={setSort} onClose={() => setChoosing(null)} />}
+        {choosing === "sort" && <ChoiceList title="Sort your library" options={LIBRARY_SORTS} chosen={sort} onChoose={setSort} onClose={() => setChoosing(null)} />}
         <SocialAccounts />
         <Button icon="log-out" label="Sign out" busy={leaving} onPress={() => void leave()} />
         <DeleteAccount />

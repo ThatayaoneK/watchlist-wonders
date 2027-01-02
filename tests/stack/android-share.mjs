@@ -160,7 +160,9 @@ await step("What waits is sent while the app is closed", async () => {
   shell("input keyevent KEYCODE_HOME");
   const job = await until("the job", () => jobs()[0]);
   console.log(`  ${job.trim()}`);
-  shell(`am kill ${APP}`);
+  await sleep(3_000);
+  // What Android does when it needs the memory. Force-stopping would also cancel the job.
+  shell(`su 0 kill -9 $(pidof ${APP})`);
   await until("the app to be gone", () => !shell(`pidof ${APP} || true`).trim());
   assert.equal((await captured(at("closed"))()).length, 0);
   online(true);
@@ -334,8 +336,11 @@ const reach = async (words) => {
 };
 await step("A name can be saved", async () => {
   await tap("Profile,");
-  await tap("Your name");
-  await tap("Your name");
+  await see("Member since");
+  // The words above the field are the same.
+  const field = nodes().filter((node) => node.text.includes("Your name")).at(-1);
+  shell(`input tap ${field.x} ${field.y}`);
+  await sleep(1_000);
   shell("input text 'Test%sPerson'");
   shell("input keyevent 66");
   await see("Your name is saved");
@@ -379,14 +384,14 @@ await step("The usual reminder time and the library order are remembered", async
   await reach("Usual reminder time");
   await tap("OK");
   await see("8:00");
-  await reach("Library order");
+  await reach("Sort your library");
   await tap("Title A to Z");
-  await see("Library order, Title A to Z");
+  await see("Sort your library, Title A to Z");
   shell(`am force-stop ${APP}`);
   open();
   await tap("Settings");
   await see("Profile, Test Person");
-  await until("both choices", () => { const shown = nodes().map((node) => node.text).join(); return shown.includes("Library order, Title A to Z") && /Usual reminder time, 8:00/.test(shown); });
+  await until("both choices", () => { const shown = nodes().map((node) => node.text).join(); return shown.includes("Sort your library, Title A to Z") && /Usual reminder time, 8:00/.test(shown); });
 });
 await step("Deleting the account removes the library and ends on the sign-in screen", async () => {
   await tap("Settings");
