@@ -132,7 +132,8 @@ async function lookAtPost(
     return { ...fromText, titles, reading: { reader: "busy", picture: false, video: false }, incomplete: Boolean(input.image) && !fromText.candidates.length && !titles.length };
   }
   const reading: Reading = { reader: "answered", picture: seen.picture, video: seen.video };
-  if (!seen.titles.length) return { ...fromText, reading };
+  // "Nothing here" is believed for a recipe, whose lines can be films too, but not when the words already gave a title.
+  if (!seen.titles.length) return fromText.status === "matched" ? { ...fromText, titles: await lookUpMentions(client, mentionsFromText(wordsOf(source, input))), reading } : { ...fromText, reading };
   const titles = await lookUpMentions(client, mentionsFromModel(seen.titles));
   const main = seen.titles.filter((title) => title.main);
   // The text already settled the one title this is about.

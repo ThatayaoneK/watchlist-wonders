@@ -63,6 +63,13 @@ describe("posts that name several titles", () => {
     const shopping = await extractContent({ text: "For the cake:\n- two eggs\n- brown sugar\n- flour" }, deps(null));
     expect(listedTitles(shopping)).toEqual([]);
   });
+
+  it("does not believe a model that sees no titles when the words already gave one", async () => {
+    const list = await extractContent({ text: "You have to watch Interstellar (2014)\n\nAlso good:\n1. Dark\n2. Severance" }, deps(reply()));
+    expect(list.status).toBe("matched");
+    expect(listedTitles(list).map((item) => item.candidates[0]?.title)).toEqual(expect.arrayContaining(["Dark", "Severance"]));
+    expect(listedTitles(await extractContent({ text: "Packing list:\n1. Dark\n2. Severance" }, deps(reply())))).toEqual([]);
+  });
 });
 
 describe("pasted text", () => {
